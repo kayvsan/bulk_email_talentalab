@@ -1,0 +1,41 @@
+{% if error %}
+  <div class="alert-box alert-error"><div class="alert-content"><b>Gagal Memuat Data</b><div>{{ error }}</div></div></div>
+{% endif %}
+{% if rows %}
+  {% set aksi = tab == 'tindakan' and data_source == 'api' and not jalan %}
+  <div class="tablewrap ops-table">
+    <table>
+      <thead>
+        <tr>
+          <th>SSB / Nama</th>
+          <th>Email</th>
+          <th>Status</th>
+          {% if tab != 'antrean' %}<th>Waktu Kirim</th>{% endif %}
+          {% if aksi %}<th>Aksi</th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+      {% for r in rows %}
+        <tr>
+          <td>
+            <div class="cell-primary">{{ r.nama_ssb or r.nama or '—' }}</div>
+            {% if r.kota %}<div class="cell-sub">{{ r.kota }}</div>{% endif %}
+          </td>
+          <td class="email-cell">{{ r.email or '—' }}</td>
+          <td><span class="tag {{ kategori(r.status) }}">{{ (r.status or 'new') | lower if data_source == 'api' else (r.status or 'Belum') }}</span></td>
+          {% if tab != 'antrean' %}<td class="mono">{{ r.waktu or '—' }}</td>{% endif %}
+          {% if aksi %}
+            <td class="action-cell">
+              <button type="button" class="btn-mini btn-mini-warn" hx-post="/api/ssb/{{ r.id }}/reset" hx-target="#pesan"
+                      hx-confirm="Kembalikan status {{ r.nama_ssb or r.email }} ke 'new'?">Reset → new</button>
+            </td>
+          {% endif %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="ops-table-note">Menampilkan {{ rows | length }} dari {{ total }}. Daftar lengkap ada di <a href="{{ url_for('penerima') }}">Penerima</a>.</p>
+{% elif not error %}
+  <div class="empty">{{ {'antrean': 'Antrean kosong.', 'tindakan': 'Tidak ada yang gagal atau tertahan.', 'terkirim': 'Belum ada email terkirim.'}[tab] }}</div>
+{% endif %}

@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+
+{% block title %}Operasional · TalentaLab Bulk Email{% endblock %}
+{% block page_title %}Dashboard / Operasional{% endblock %}
+
+{% block content %}
+<section id="section-operasional" class="section-block ops-page">
+  <div class="ops-head">
+    <h2>Operasional Pengiriman</h2>
+    <p>{{ 'Pilih target, uji' if data_source == 'api' else 'Uji' }} dengan dry-run, lalu kirim. Status diperbarui otomatis tiap 3 detik.</p>
+  </div>
+
+  <div id="pesan"></div>
+
+  <form id="pilih-template" class="ops-card" onsubmit="return false">
+    <label class="field-group">
+      <span>Template yang dikirim (Dry-run dan Mulai Kirim)</span>
+      <select name="template">
+        <option value="">Utama</option>
+        {% for t in daftar_template %}
+          <option value="{{ t.id }}">{{ t.nama }}</option>
+        {% endfor %}
+      </select>
+    </label>
+  </form>
+
+  <div id="operasional-panel" hx-get="/partials/operasional" hx-include="#pilih-template"
+       hx-trigger="load, every 3s [!document.querySelector('#modal-konfirmasi[open]')], refresh from:body [!document.querySelector('#modal-konfirmasi[open]')], change from:#pilih-template">
+    <div class="empty">Memuat panel operasional…</div>
+  </div>
+
+  {% if data_source == 'api' %}
+    <form id="target-filters" class="ops-card" onsubmit="return false">
+      <div class="ops-card-head">
+        <div>
+          <h3>Filter Target Kirim</h3>
+          <p>Berlaku untuk Dry-run dan Mulai Kirim. Kosongkan untuk semua penerima.</p>
+        </div>
+        <button type="reset" class="btn-mini" title="Hapus filter target">Reset</button>
+      </div>
+      <div class="ops-filter-grid">
+        {% for name, label, semua, opsi in [
+          ('provinsi', 'Provinsi', 'Semua Provinsi', opsi_provinsi),
+          ('kota', 'Kota/Kabupaten', 'Semua Kota/Kab', opsi_kota),
+          ('sumber', 'Sumber data', 'Semua Sumber', opsi_sumber)] %}
+          <label class="field-group">
+            <span>{{ label }}</span>
+            <select name="{{ name }}">
+              <option value="">{{ semua }}</option>
+              {% for o in opsi %}
+                <option value="{{ o }}">{{ o }}</option>
+              {% endfor %}
+            </select>
+          </label>
+        {% endfor %}
+      </div>
+    </form>
+  {% endif %}
+
+  <div class="ops-card">
+    <div class="ops-card-head">
+      <div>
+        <h3>Penerima Terkait Pengiriman</h3>
+        <p>{{ 'Mengikuti filter target di atas.' if data_source == 'api' else 'Ringkasan status pengiriman.' }}</p>
+      </div>
+      <form id="queue-tabs" class="ops-tabs" onsubmit="return false">
+        <label><input type="radio" name="tab" value="antrean" checked><span>Antrean</span></label>
+        <label><input type="radio" name="tab" value="tindakan"><span>Perlu tindakan</span></label>
+        <label><input type="radio" name="tab" value="terkirim"><span>Terakhir terkirim</span></label>
+      </form>
+    </div>
+    <div id="antrean" hx-get="/partials/antrean" hx-include="#queue-tabs, #target-filters"
+         hx-trigger="load, every 5s, refresh from:body, change from:#queue-tabs, change from:#target-filters, reset from:#target-filters delay:50ms">
+      <div class="empty">Memuat daftar…</div>
+    </div>
+  </div>
+
+  <div class="ops-card ops-log-card">
+    <div class="ops-card-head">
+      <div>
+        <h3>Log Terbaru</h3>
+        <p>50 baris terakhir dari proses pengiriman.</p>
+      </div>
+    </div>
+    <div id="log" hx-get="/partials/log" hx-trigger="load, every 3s, refresh from:body">
+      <div class="empty">Memuat log…</div>
+    </div>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,22 @@
+# Rahasia
+.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# File runtime (log & sinyal stop dashboard)
+runtime/*
+!runtime/.gitkeep
+
+# File kunci sementara Microsoft Excel
+~$*.xlsx
+
+# Data penerima, cadangan API, jadwal (berisi data pribadi; tiap server punya sendiri)
+data/
+
+# Hasil sementara / generate
+scratch/
+preview/
+pid

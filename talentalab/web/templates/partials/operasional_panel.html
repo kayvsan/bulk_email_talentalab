@@ -1,0 +1,140 @@
+<div class="overview-container ops-panel">
+  <!-- Engine Command Bar (Control Panel) -->
+  <div class="engine-bar {{ 'is-running' if jalan }}">
+    <div class="engine-status">
+      {% if jalan %}
+        <div class="engine-pill running">
+          <span class="engine-dot-pulse"></span>
+          <div class="engine-text">
+            <div class="engine-heading">
+              <span class="engine-mode-tag {{ 'dry' if mode == 'dry' else 'real' }}">{{ 'SIMULASI DRY-RUN' if mode == 'dry' else 'KIRIM SUNGGUHAN' }}</span>
+              <span class="engine-state">SEDANG BERJALAN</span>
+            </div>
+            <div class="engine-subtext">
+              Mulai sejak {{ mulai.strftime('%H:%M:%S') if mulai else 'baru saja' }}
+              {% if stop_diminta %}
+                · <span class="engine-stopping">Menunggu berhenti setelah email saat ini…</span>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+      {% else %}
+        <div class="engine-pill standby">
+          <span class="engine-dot-standby"></span>
+          <div class="engine-text">
+            <div class="engine-heading">
+              <span class="engine-mode-tag idle">STANDBY</span>
+              <span class="engine-state">SIAP MENGIRIM</span>
+            </div>
+            <div class="engine-subtext">
+              Klik <b>Dry-run</b> untuk simulasi atau <b>Mulai Kirim</b> untuk eksekusi.
+            </div>
+          </div>
+        </div>
+      {% endif %}
+    </div>
+
+    <!-- Quick Action Controls -->
+    <div class="engine-actions">
+      <button class="btn-engine btn-dry" hx-post="/kirim?mode=dry" hx-target="#pesan" hx-include="#target-filters, #pilih-template"
+              {{ 'disabled' if jalan or excel_terbuka }}
+              title="Jalankan simulasi tanpa mengirim email sungguhan">
+        <svg viewBox="0 0 24 24"><path d="M10 2v7.31L4.17 19.34A2 2 0 0 0 5.89 22h12.22a2 2 0 0 0 1.72-2.66L14 9.31V2"></path><line x1="8.5" y1="2" x2="15.5" y2="2"></line><line x1="7" y1="14" x2="17" y2="14"></line></svg>
+        <span>Dry-run</span>
+      </button>
+
+      <button class="btn-engine btn-primary" hx-post="/kirim?mode=real" hx-target="#pesan" hx-include="#target-filters, #pilih-template"
+              hx-confirm="Kirim email SUNGGUHAN dengan template {{ nama_template }} ke penerima dalam antrean (maks {{ maks }})?"
+              {{ 'disabled' if jalan or excel_terbuka or not c.antrean }}
+              title="Mulai pengiriman email sungguhan">
+        <svg viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
+        <span>Mulai Kirim</span>
+      </button>
+
+      <button class="btn-engine btn-danger" hx-post="/stop" hx-target="#pesan"
+              {{ 'disabled' if not jalan or stop_diminta }}
+              title="Hentikan pengiriman">
+        <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"></rect></svg>
+        <span>Stop</span>
+      </button>
+
+      {% if data_source == 'api' %}
+        <button class="btn-engine btn-dry" hx-post="/refresh-api" hx-target="#pesan"
+                title="Bersihkan cache dan ambil ulang data terbaru dari API">
+          <svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
+          <span>Refresh API</span>
+        </button>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Ringkasan angka -->
+  {% set pct_kuota = [((c.hari_ini * 100) / maks) | round | int, 100] | min if maks else 0 %}
+  <div class="ops-stats">
+    <div class="ops-stat">
+      <span class="ops-stat-label">Antrean</span>
+      <b class="ops-stat-value blue-val">{{ c.antrean }}</b>
+      <span class="ops-stat-note">dari {{ c.total }} penerima</span>
+    </div>
+    <div class="ops-stat">
+      <span class="ops-stat-label">Kuota hari ini</span>
+      <b class="ops-stat-value">{{ c.hari_ini }}<small>/{{ maks }}</small></b>
+      <div class="quota-bar-track" role="progressbar" aria-label="Kuota terpakai" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ pct_kuota }}">
+        <div class="quota-bar-fill" style="width: {{ pct_kuota }}%"></div>
+      </div>
+    </div>
+    <div class="ops-stat">
+      <span class="ops-stat-label">{{ 'Contacted' if data_source == 'api' else 'Terkirim' }}</span>
+      <b class="ops-stat-value lime-val">{{ c.terkirim }}</b>
+      <span class="ops-stat-note">total berhasil</span>
+    </div>
+    <div class="ops-stat">
+      <span class="ops-stat-label">Gagal</span>
+      <b class="ops-stat-value {{ 'red-val' if c.gagal }}">{{ c.gagal }}</b>
+      <span class="ops-stat-note">{{ 'perlu dicek' if c.gagal else 'tidak ada' }}</span>
+    </div>
+  </div>
+
+  {% if data_source == 'api' and (c.gagal or c.pending) and not jalan %}
+    <div class="recovery-bar">
+      <div class="recovery-info">
+        <b>Pemulihan Status API:</b>
+        {% if c.gagal %}<span>{{ c.gagal }} fail</span>{% endif %}
+        {% if c.gagal and c.pending %}<span>·</span>{% endif %}
+        {% if c.pending %}<span>{{ c.pending }} pending</span>{% endif %}
+      </div>
+      <div class="recovery-actions">
+        {% if c.gagal %}
+          <button class="btn-mini btn-mini-warn" hx-post="/api/reset-status?status=fail" hx-target="#pesan"
+                  hx-confirm="Kembalikan {{ c.gagal }} SSB berstatus 'fail' ke 'new' agar bisa dikirim ulang?">
+            Reset {{ c.gagal }} Gagal → New
+          </button>
+        {% endif %}
+        {% if c.pending %}
+          <button class="btn-mini btn-mini-info" hx-post="/api/reset-status?status=pending" hx-target="#pesan"
+                  hx-confirm="Kembalikan {{ c.pending }} SSB yang tertahan di 'pending' ke 'new'?">
+            Reset {{ c.pending }} Pending → New
+          </button>
+        {% endif %}
+      </div>
+    </div>
+  {% endif %}
+
+  {% if excel_terbuka %}
+    <div class="alert-box alert-warn">
+      <div class="alert-content">
+        <b>File Excel Sedang Terbuka di Microsoft Excel</b>
+        <div>Simpan dan tutup file Excel Anda terlebih dahulu agar proses pengiriman dapat memperbarui status penerima.</div>
+      </div>
+    </div>
+  {% endif %}
+
+  {% if error %}
+    <div class="alert-box alert-error">
+      <div class="alert-content">
+        <b>Peringatan Sistem</b>
+        <div>{{ error }}</div>
+      </div>
+    </div>
+  {% endif %}
+</div>

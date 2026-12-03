@@ -1,0 +1,11 @@
+{% if jalan %}
+  <a href="{{ url_for('index') }}" class="engine-mini-pill running" title="Engine pengiriman aktif. Klik untuk kembali ke Overview.">
+    <span class="engine-dot-pulse"></span>
+    <span class="engine-mini-text">{{ 'DRY-RUN' if mode == 'dry' else 'MENGIRIM' }}</span>
+  </a>
+{% else %}
+  <span class="engine-mini-pill standby" title="Engine standby. Tidak ada pengiriman berjalan.">
+    <span class="engine-dot-standby"></span>
+    <span class="engine-mini-text">STANDBY</span>
+  </span>
+{% endif %}

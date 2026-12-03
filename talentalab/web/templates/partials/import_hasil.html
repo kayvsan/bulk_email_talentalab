@@ -1,0 +1,134 @@
+{% if tahap == 'error' %}
+  <div class="import-alert import-alert-err">
+    <b>Gagal:</b> {{ error }}
+  </div>
+
+{% elif tahap == 'periksa' %}
+  <div class="import-summary-grid">
+    <div class="import-stat import-stat-ok">
+      <span class="import-stat-label">Siap diimport</span>
+      <b class="import-stat-num">{{ hasil.siap | length }}</b>
+    </div>
+    <div class="import-stat import-stat-skip">
+      <span class="import-stat-label">Dilewati (duplikat / contoh)</span>
+      <b class="import-stat-num">{{ hasil.dilewati | length }}</b>
+    </div>
+    <div class="import-stat import-stat-err">
+      <span class="import-stat-label">Bermasalah</span>
+      <b class="import-stat-num">{{ hasil.bermasalah | length }}</b>
+    </div>
+  </div>
+
+  {% if hasil.bermasalah %}
+    <div class="import-detail-block">
+      <h4>Baris Bermasalah ({{ hasil.bermasalah | length }})</h4>
+      <div class="import-table-wrap">
+        <table class="import-table">
+          <thead>
+            <tr><th>Baris</th><th>Nama SSB</th><th>Alasan</th></tr>
+          </thead>
+          <tbody>
+            {% for b in hasil.bermasalah %}
+              <tr>
+                <td class="mono">{{ b.baris }}</td>
+                <td>{{ b.nama_ssb }}</td>
+                <td class="import-err-text">{{ b.alasan }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  {% endif %}
+
+  {% if hasil.dilewati %}
+    <div class="import-detail-block">
+      <h4>Baris Dilewati ({{ hasil.dilewati | length }})</h4>
+      <div class="import-table-wrap">
+        <table class="import-table">
+          <thead>
+            <tr><th>Baris</th><th>Nama SSB</th><th>Email</th><th>Alasan</th></tr>
+          </thead>
+          <tbody>
+            {% for d in hasil.dilewati %}
+              <tr>
+                <td class="mono">{{ d.baris }}</td>
+                <td>{{ d.nama_ssb }}</td>
+                <td class="mono">{{ d.email }}</td>
+                <td>{{ d.alasan }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  {% endif %}
+
+  {% if hasil.siap %}
+    <div class="import-alert import-alert-info">
+      Data baru akan masuk dengan status <b>new</b>, sehingga ikut dikirimi email pada pengiriman berikutnya.
+      Proses import berjalan satu per satu; jika ingin mengulang nanti, baris yang sudah masuk otomatis dilewati.
+    </div>
+    <form class="add-ssb-actions"
+          hx-post="/api/ssb/import"
+          hx-target="#import-hasil"
+          hx-disabled-elt="find button">
+      <input type="hidden" name="data" value="{{ siap_json }}">
+      <button type="button" class="btn-engine btn-dry"
+              onclick="document.getElementById('modal-import-csv').close()">Batal</button>
+      <button type="submit" class="btn-engine btn-primary">
+        Import {{ hasil.siap | length }} data
+      </button>
+    </form>
+  {% else %}
+    <div class="import-alert import-alert-info">
+      Tidak ada baris baru yang siap diimport. Perbaiki file CSV lalu klik <b>Periksa</b> lagi.
+    </div>
+  {% endif %}
+
+{% elif tahap == 'selesai' %}
+  <div class="import-summary-grid">
+    <div class="import-stat import-stat-ok">
+      <span class="import-stat-label">Berhasil</span>
+      <b class="import-stat-num">{{ berhasil }}</b>
+    </div>
+    <div class="import-stat import-stat-skip">
+      <span class="import-stat-label">Dilewati</span>
+      <b class="import-stat-num">{{ dilewati }}</b>
+    </div>
+    <div class="import-stat import-stat-err">
+      <span class="import-stat-label">Gagal</span>
+      <b class="import-stat-num">{{ gagal_list | length }}</b>
+    </div>
+  </div>
+
+  {% if dihentikan %}
+    <div class="import-alert import-alert-err">{{ dihentikan }}</div>
+  {% endif %}
+
+  {% if gagal_list %}
+    <div class="import-detail-block">
+      <h4>Detail Gagal ({{ gagal_list | length }})</h4>
+      <div class="import-table-wrap">
+        <table class="import-table">
+          <thead>
+            <tr><th>Nama SSB</th><th>Alasan</th></tr>
+          </thead>
+          <tbody>
+            {% for g in gagal_list %}
+              <tr>
+                <td>{{ g.nama_ssb }}</td>
+                <td class="import-err-text">{{ g.alasan }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  {% endif %}
+
+  <div class="add-ssb-actions">
+    <button type="button" class="btn-engine btn-primary"
+            onclick="document.getElementById('modal-import-csv').close()">Selesai</button>
+  </div>
+{% endif %}

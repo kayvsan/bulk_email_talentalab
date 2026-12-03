@@ -1,0 +1,27 @@
+# Pasang ke /etc/systemd/system/talentalab-bulk.service (lihat docs/deploy-vps.md)
+[Unit]
+Description=TalentaLab Bulk Email (dashboard + penjadwal)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=talentalab
+Group=talentalab
+WorkingDirectory=/opt/talentalab
+ExecStart=/opt/talentalab/.venv/bin/python /opt/talentalab/dashboard.py
+Environment=PYTHONUNBUFFERED=1
+Restart=on-failure
+RestartSec=10
+# Beri waktu proses pengirim untuk berakhir saat layanan dihentikan
+TimeoutStopSec=90
+
+# Pembatasan hak akses
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

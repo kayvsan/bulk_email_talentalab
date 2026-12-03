@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+
+{% block title %}Jadwal Otomatis · TalentaLab Bulk Email{% endblock %}
+{% block page_title %}Dashboard / Jadwal Otomatis{% endblock %}
+
+{% block content %}
+<section id="section-jadwal" class="section-block jadwal-page">
+  <div class="konten-head">
+    <div>
+      <h2>Jadwal Pengiriman Otomatis</h2>
+      <p>Atur jam mulai, hari, batas jumlah per hari, jeda antar email, dan filter penerima.</p>
+    </div>
+    <button type="button" class="btn-engine btn-primary" onclick="bukaModalJadwal(null)">
+      <span>+ Tambah Jadwal</span>
+    </button>
+  </div>
+
+  <div class="jadwal-info-banner">
+    <b>Info:</b> Jadwal berjalan selama <code>python dashboard.py</code> hidup; tab browser boleh ditutup.
+    Jadwal selalu mengirim email <b>sungguhan</b> — uji filter terlebih dahulu dengan <b>Dry-run</b> di halaman Operasional.
+    {% if data_source != 'api' %}
+      <br><span class="jadwal-warn-inline">Mode saat ini bukan API (<code>{{ data_source }}</code>): filter provinsi/kota/sumber akan diabaikan.</span>
+    {% endif %}
+  </div>
+
+  <div id="pesan"></div>
+
+  <div id="jadwal-tabel" hx-get="/partials/jadwal" hx-trigger="load, every 15s, refresh from:body">
+    <div class="empty">Memuat daftar jadwal…</div>
+  </div>
+
+  <!-- Modal Tambah / Edit Jadwal -->
+  <dialog id="modal-jadwal" class="ssb-modal" onclick="if (event.target === this) this.close()">
+    <div class="ssb-modal-card">
+      <div class="ssb-modal-header">
+        <h3 id="modal-jadwal-judul">Tambah Jadwal</h3>
+        <button type="button" class="ssb-modal-close" aria-label="Tutup"
+                onclick="document.getElementById('modal-jadwal').close()">✕</button>
+      </div>
+
+      <form id="form-jadwal" class="add-ssb-form"
+            hx-post="/jadwal"
+            hx-target="#pesan"
+            hx-on::after-request="if(event.detail.successful && event.detail.xhr.responseText.indexOf('toast-ok') !== -1){ document.getElementById('modal-jadwal').close(); }">
+        <input type="hidden" name="id" id="jadwal-id" value="">
+        <input type="hidden" name="aktif" id="jadwal-aktif" value="true">
+
+        <div class="add-ssb-grid">
+          <label class="field-group">
+            <span>Nama Jadwal *</span>
+            <input type="text" name="nama" id="jadwal-nama" maxlength="60" placeholder="mis. Jabar pagi" required>
+          </label>
+          <label class="field-group">
+            <span>Jam Mulai (HH:MM) *</span>
+            <input type="time" name="jam" id="jadwal-jam" value="09:00" required>
+          </label>
+        </div>
+
+        <label class="field-group">
+          <span>Template Email *</span>
+          <select name="template" id="jadwal-template">
+            <option value="">Utama</option>
+            {% for t in daftar_template %}
+              <option value="{{ t.id }}">{{ t.nama }}</option>
+            {% endfor %}
+          </select>
+        </label>
+
+        <div class="jadwal-hari-block">
+          <div class="jadwal-hari-head">
+            <span>Hari Pengiriman *</span>
+            <div class="jadwal-hari-shortcuts">
+              <button type="button" class="btn-mini" onclick="pilihHariJadwal('kerja')">Sen–Jum</button>
+              <button type="button" class="btn-mini" onclick="pilihHariJadwal('semua')">Setiap hari</button>
+            </div>
+          </div>
+          <div class="jadwal-hari-grid">
+            {% for i, lbl in [(0, 'Sen'), (1, 'Sel'), (2, 'Rab'), (3, 'Kam'), (4, 'Jum'), (5, 'Sab'), (6, 'Min')] %}
+              <label class="check-pill jadwal-hari-pill">
+                <input type="checkbox" name="hari" value="{{ i }}" {{ 'checked' if i < 5 }}>
+                <span>{{ lbl }}</span>
+              </label>
+            {% endfor %}
+          </div>
+        </div>
+
+        <div class="jadwal-num-grid">
+          <label class="field-group">
+            <span>Jumlah per Hari (1–{{ maks_per_hari }}) *</span>
+            <input type="number" name="jumlah" id="jadwal-jumlah" min="1" max="{{ maks_per_hari }}" value="50"
+                   oninput="updateEstimasiJadwal()" required>
+          </label>
+          <label class="field-group">
+            <span>Jeda Min (dtk) *</span>
+            <input type="number" name="jeda_min" id="jadwal-jeda-min" min="5" max="3600" value="{{ jeda_min_default }}"
+                   oninput="updateEstimasiJadwal()" required>
+          </label>
+          <label class="field-group">
+            <span>Jeda Maks (dtk) *</span>
+            <input type="number" name="jeda_max" id="jadwal-jeda-max" min="5" max="3600" value="{{ jeda_max_default }}"
+                   oninput="updateEstimasiJadwal()" required>
+          </label>
+        </div>
+
+        <div id="jadwal-estimasi" class="jadwal-estimasi"></div>
+
+        <div class="jadwal-num-grid">
+          <div class="field-group">
+            <span>Provinsi</span>
+            <select name="provinsi" id="jadwal-provinsi" data-cari aria-label="Filter provinsi">
+              <option value="">Semua provinsi</option>
+              {% for p in opsi_provinsi %}<option value="{{ p }}">{{ p }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="field-group">
+            <span>Kota / Kab</span>
+            <select name="kota" id="jadwal-kota" data-cari aria-label="Filter kota atau kabupaten">
+              <option value="">Semua kota/kab</option>
+              {% for k in opsi_kota %}<option value="{{ k }}">{{ k }}</option>{% endfor %}
+            </select>
+          </div>
+          <label class="field-group">
+            <span>Sumber (kosong = semua)</span>
+            <input type="text" name="sumber" id="jadwal-sumber" list="dl-sumber" maxlength="100" placeholder="Semua sumber">
+          </label>
+        </div>
+
+        <script type="application/json" id="data-filter-jadwal">{{ {"provinsi": opsi_provinsi, "kota": opsi_kota, "per_provinsi": kota_per_provinsi} | tojson }}</script>
+        <datalist id="dl-sumber">
+          {% for s in opsi_sumber %}<option value="{{ s }}">{% endfor %}
+        </datalist>
+
+        <div class="add-ssb-actions">
+          <button type="button" class="btn-engine btn-dry"
+                  onclick="document.getElementById('modal-jadwal').close()">Batal</button>
+          <button type="submit" class="btn-engine btn-primary">Simpan Jadwal</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+</section>
+{% endblock %}

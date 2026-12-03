@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+
+{% block title %}Overview · TalentaLab Bulk Email{% endblock %}
+{% block page_title %}Dashboard / Overview{% endblock %}
+
+{% block content %}
+<section id="section-overview" class="section-block">
+  <div class="section-header">
+    <h2>Ringkasan Pengiriman</h2>
+  </div>
+  <div id="stats" hx-get="/partials/stats" hx-trigger="load, every 3s, refresh from:body">
+    <div class="empty">Memuat data statistik…</div>
+  </div>
+  <!-- Terpisah dari #stats agar polling statistik tidak mengembalikan bulan yang sedang dilihat -->
+  <div hx-get="/partials/kalender" hx-trigger="load" hx-swap="outerHTML"></div>
+  <div id="pesan"></div>
+</section>
+{% endblock %}

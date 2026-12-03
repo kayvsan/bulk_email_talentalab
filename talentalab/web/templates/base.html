@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Dashboard · TalentaLab Bulk Email{% endblock %}</title>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/htmx.org@2.0.4"></script>
+<script>
+  (function () {
+    var t = localStorage.getItem('tl-theme') ||
+            (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+    document.documentElement.dataset.theme = t;
+  })();
+</script>
+<link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css', v='2') }}">
+</head>
+<body>
+<div class="layout">
+  <!-- SIDEBAR DENGAN OUTSIDE CURVE -->
+  <aside class="sidebar" id="sidebar">
+    <!-- Header Brand -->
+    <div class="sidebar-header">
+      <div class="brand-wrap">
+        <h1 class="logo">TALENTA <span>LAB</span></h1>
+      </div>
+      <div class="brand-mini">TL<span>•</span></div>
+    </div>
+
+    <!-- Nav Items Menu (hx-boost enabled for instant smooth SPA page transitions) -->
+    <ul class="nav-menu" hx-boost="true" hx-target=".content" hx-select=".content" hx-swap="outerHTML show:window:top" hx-push-url="true">
+      <li class="nav-item {{ 'active' if active == 'overview' }}" data-page="overview">
+        <a href="{{ url_for('index') }}" class="nav-link">
+          <span class="icon-circle" title="Overview">
+            <svg viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
+          </span>
+          <span class="nav-label">Overview</span>
+        </a>
+      </li>
+
+      <li class="nav-item {{ 'active' if active == 'operasional' }}" data-page="operasional">
+        <a href="{{ url_for('operasional') }}" class="nav-link">
+          <span class="icon-circle" title="Operasional">
+            <svg viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></svg>
+          </span>
+          <span class="nav-label">Operasional</span>
+        </a>
+      </li>
+
+      <li class="nav-item {{ 'active' if active == 'jadwal' }}" data-page="jadwal">
+        <a href="{{ url_for('jadwal_page') }}" class="nav-link">
+          <span class="icon-circle" title="Jadwal Otomatis">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+          </span>
+          <span class="nav-label">Jadwal</span>
+        </a>
+      </li>
+
+      <li class="nav-item {{ 'active' if active == 'penerima' }}" data-page="penerima">
+        <a href="{{ url_for('penerima') }}" class="nav-link">
+          <span class="icon-circle" title="Daftar Penerima">
+            <svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+          </span>
+          <span class="nav-label">Penerima</span>
+        </a>
+      </li>
+
+      <li class="nav-item {{ 'active' if active == 'konten' }}" data-page="konten">
+        <a href="{{ url_for('konten') }}" class="nav-link">
+          <span class="icon-circle" title="Konfigurasi Konten Email">
+            <svg viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+          </span>
+          <span class="nav-label">Konten</span>
+        </a>
+      </li>
+
+      <li class="nav-item {{ 'active' if active == 'pengaturan' }}" data-page="pengaturan">
+        <a href="{{ url_for('pengaturan_page') }}" class="nav-link">
+          <span class="icon-circle" title="Pengaturan Akun Pengirim">
+            <svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+          </span>
+          <span class="nav-label">Pengaturan</span>
+        </a>
+      </li>
+
+      <li class="nav-item" data-ext="true">
+        <a href="/preview" target="_blank" class="nav-link" hx-boost="false">
+          <span class="icon-circle" title="Preview Email">
+            <svg viewBox="0 0 24 24"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>
+          </span>
+          <span class="nav-label">Preview Email ↗</span>
+        </a>
+      </li>
+    </ul>
+
+    <!-- Sidebar Bottom / User Card -->
+    <div class="sidebar-footer">
+      <div class="user-card" title="Sumber Data: {{ data_file or excel }}">
+        <div class="user-avatar">TL</div>
+        <div class="user-meta">
+          <div class="user-name">{{ data_file or excel }}</div>
+          <div class="user-role">{{ smtp_user or 'TalentaLab Bulk' }}</div>
+        </div>
+      </div>
+
+      <div class="status-badge">
+        <span class="status-pulse-wrap"><span class="pulse-dot"></span> Live Engine</span>
+        <span>HTMX 2.0</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Mobile Backdrop -->
+  <div class="sidebar-backdrop" id="sidebarBackdrop" onclick="toggleSidebar(false)"></div>
+
+  <!-- MAIN AREA -->
+  <main class="main">
+    <!-- Topbar Header -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <!-- Toggle button with ☰ / ✕ icon toggle -->
+        <button class="toggle-btn" id="sidebarToggle" onclick="toggleSidebarCollapse()" aria-label="Toggle Sidebar" title="Sembunyikan/Buka Sidebar">
+          <svg id="toggleIconMenu" viewBox="0 0 24 24"><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
+          <svg id="toggleIconClose" viewBox="0 0 24 24" style="display:none;"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+        <div class="topbar-title">{% block page_title %}Dashboard Overview{% endblock %}</div>
+      </div>
+      <div class="topbar-actions">
+        <!-- Mini engine status indicator in topbar (only shown when not on operasional page) -->
+        {% if active != 'operasional' %}
+          <div id="engine-mini-container" hx-get="/partials/engine-mini" hx-trigger="load, every 3s, refresh from:body"></div>
+        {% endif %}
+
+        <!-- Theme Toggle Button (Light/Dark) -->
+        <button class="toggle-btn" id="themeToggle" onclick="toggleTheme()" aria-label="Ganti mode tema" title="Ganti mode tema">
+          <!-- Sun icon (shown in dark mode -> switch to light) -->
+          <svg class="icon-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
+          <!-- Moon icon (shown in light mode -> switch to dark) -->
+          <svg class="icon-moon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Content Area (swapped cleanly by hx-boost) -->
+    <div class="content" data-active="{{ active }}" data-title="{{ self.page_title() }}">
+      {% block content %}{% endblock %}
+    </div>
+  </main>
+</div>
+
+<dialog id="modal-konfirmasi" class="ssb-modal ssb-modal-sm"
+        onclick="if (event.target === this) this.close()">
+  <div class="ssb-modal-card">
+    <div class="ssb-modal-header">
+      <h3 id="confirm-title">Konfirmasi</h3>
+      <button type="button" class="ssb-modal-close" aria-label="Tutup"
+              onclick="document.getElementById('modal-konfirmasi').close()">✕</button>
+    </div>
+    <p id="confirm-message" class="ssb-modal-sub" style="margin: 4px 0 18px; font-size: 14px; line-height: 1.5; color: var(--heading);"></p>
+    <div class="add-ssb-actions">
+      <button type="button" id="confirm-cancel" class="btn-engine btn-dry"
+              onclick="document.getElementById('modal-konfirmasi').close()">Batal</button>
+      <button type="button" id="confirm-ok" class="btn-engine btn-primary">Lanjutkan</button>
+    </div>
+  </div>
+</dialog>
+
+<script src="{{ url_for('static', filename='dashboard.js', v='2') }}"></script>
+</body>
+</html>

@@ -1,0 +1,88 @@
+{% if rows %}
+  <table>
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>Nama</th>
+        <th>Nama SSB</th>
+        <th>Kota / Provinsi</th>
+        <th>Email</th>
+        <th>Sumber</th>
+        <th>Status</th>
+        <th>Waktu Kirim</th>
+        {% if data_source == 'api' %}
+          <th>Aksi</th>
+        {% endif %}
+      </tr>
+    </thead>
+    <tbody>
+    {% for r in rows %}
+      {% set k = kategori(r.status) %}
+      <tr>
+        <td class="mono">{{ loop.index }}</td>
+        <td><b class="contact-name">{{ r.nama or '—' }}</b></td>
+        <td>
+          {% if r.nama_ssb %}
+            <span class="ssb-name">{{ r.nama_ssb }}</span>
+          {% else %}
+            <span class="cell-muted">—</span>
+          {% endif %}
+        </td>
+        <td>
+          {% if r.kota or r.provinsi %}
+            <div class="cell-primary">{{ r.kota or '—' }}</div>
+            {% if r.provinsi %}
+              <div class="cell-sub">{{ r.provinsi }}</div>
+            {% endif %}
+          {% else %}
+            <span class="cell-muted">—</span>
+          {% endif %}
+        </td>
+        <td class="mono email-cell">{{ r.email or '—' }}</td>
+        <td>
+          {% if r.sumber %}
+            <span class="source-tag">{{ r.sumber }}</span>
+          {% else %}
+            <span class="cell-muted">—</span>
+          {% endif %}
+        </td>
+        <td><span class="tag {{ k }}" title="{{ r.status }}">{{ (r.status or 'new') | lower if data_source == 'api' else (r.status or 'Belum') }}</span></td>
+        <td class="mono">{{ r.waktu or '—' }}</td>
+        {% if data_source == 'api' %}
+          <td class="action-cell">
+            <div class="action-group">
+              <button type="button" class="btn-icon"
+                      title="Edit Email" aria-label="Edit Email"
+                      data-id="{{ r.id }}" data-email="{{ r.email }}" data-name="{{ r.nama_ssb or r.nama }}"
+                      onclick="bukaModalEditEmail(this)">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 20h9"></path>
+                  <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"></path>
+                </svg>
+              </button>
+              {% if k in ('gagal', 'pending') and not jalan %}
+                <button type="button" class="btn-mini btn-mini-warn"
+                        hx-post="/api/ssb/{{ r.id }}/reset" hx-target="#pesan"
+                        hx-confirm="Kembalikan status {{ r.nama_ssb or r.email }} ke 'new'?">
+                  Reset → new
+                </button>
+              {% endif %}
+            </div>
+          </td>
+        {% endif %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+{% else %}
+  {% if error %}
+    <div class="alert-box alert-error">
+      <div class="alert-content">
+        <b>Gagal Memuat Data</b>
+        <div>{{ error }}</div>
+      </div>
+    </div>
+  {% else %}
+    <div class="empty">Tidak ada penerima untuk filter ini.</div>
+  {% endif %}
+{% endif %}

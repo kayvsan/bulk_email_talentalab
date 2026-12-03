@@ -1,0 +1,107 @@
+{% set ns = namespace(aktif=0, puncak=0) %}
+{% for baris in minggu %}
+{% for h in baris %}
+{% if h and h.jumlah %}
+{% set ns.aktif = ns.aktif + 1 %}
+{% if h.jumlah > ns.puncak %}{% set ns.puncak = h.jumlah %}{% endif %}
+{% endif %}
+{% endfor %}
+{% endfor %}
+
+<div id="kalender-card" class="stat-card kalender-card" hx-swap="outerHTML"
+  hx-get="/partials/kalender{{ '' if bulan_ini else '?bulan=' ~ bulan }}" hx-trigger="every 30s, refresh from:body">
+
+  <div class="kalender-head">
+    <div class="kalender-head-left">
+      <div class="kalender-kicker-row">
+        <span class="progress-badge">KALENDER PENGIRIMAN</span>
+      </div>
+      <div class="kalender-judul">{{ judul }}</div>
+      <div class="kalender-meta-pills">
+        <span class="kalender-pill kalender-pill-accent"><b>{{ total }}</b> email terkirim bulan ini</span>
+      </div>
+    </div>
+
+    <div class="kalender-nav" role="group" aria-label="Navigasi bulan">
+      <button type="button" class="kal-nav-btn" aria-label="Bulan sebelumnya" title="Bulan sebelumnya"
+        hx-get="/partials/kalender?bulan={{ sebelumnya }}" hx-target="#kalender-card">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <polyline points="15 18 9 12 15 6"></polyline>
+        </svg>
+      </button>
+      <button type="button" class="kal-nav-btn kal-nav-today {{ 'is-current' if bulan_ini }}"
+        hx-get="/partials/kalender" hx-target="#kalender-card">
+        Bulan ini
+      </button>
+      <button type="button" class="kal-nav-btn" aria-label="Bulan berikutnya" title="Bulan berikutnya"
+        hx-get="/partials/kalender?bulan={{ berikutnya }}" hx-target="#kalender-card">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <polyline points="9 18 15 12 9 6"></polyline>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  {% if error %}
+  <div class="kalender-error" role="alert">{{ error }}</div>
+  {% endif %}
+
+  <div class="kalender-weekdays" aria-hidden="true">
+    {% for h in ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"] %}
+    <div class="kal-wd {{ 'is-weekend' if loop.index0 >= 5 }}">{{ h }}</div>
+    {% endfor %}
+  </div>
+
+  <div class="kalender-days">
+    {% for baris in minggu %}
+    {% for h in baris %}
+    {% set is_weekend = loop.index0 >= 5 %}
+    {% if h %}
+    {% if h.jumlah and ns.puncak %}
+    {% set ratio = h.jumlah / ns.puncak %}
+    {% set lvl = 4 if ratio >= 0.85 else (3 if ratio >= 0.55 else (2 if ratio >= 0.25 else 1)) %}
+    {% else %}
+    {% set lvl = 0 %}
+    {% endif %}
+    <div
+      class="kal-cell {{ 'ada lvl-' ~ lvl if h.jumlah else 'kosong-data' }} {{ 'hari-ini' if h.hari_ini }} {{ 'is-weekend' if is_weekend }}"
+      title="{{ h.hari }} {{ judul }}: {{ h.jumlah }} terkirim">
+      <div class="kal-cell-top">
+        <span class="kalender-tgl {{ 'tgl-today' if h.hari_ini }}">{{ h.hari }}</span>
+        {% if h.hari_ini %}
+        <span class="kal-today-dot" title="Hari ini"></span>
+        {% endif %}
+      </div>
+      <div class="kal-cell-body">
+        {% if h.jumlah %}
+        <b class="kalender-jumlah">{{ h.jumlah }}</b>
+        <span class="kal-unit">email</span>
+        {% else %}
+        <span class="kal-zero">—</span>
+        {% endif %}
+      </div>
+    </div>
+    {% else %}
+    <div class="kal-cell kosong {{ 'is-weekend' if is_weekend }}" aria-hidden="true"></div>
+    {% endif %}
+    {% endfor %}
+    {% endfor %}
+  </div>
+
+  <div class="kalender-foot">
+    <div class="kalender-legend">
+      <span class="kal-leg-label">Intensitas:</span>
+      <span class="kal-leg-text">Sedikit</span>
+      <span class="kal-swatch lvl-0" title="0 email"></span>
+      <span class="kal-swatch lvl-1" title="Rendah"></span>
+      <span class="kal-swatch lvl-2" title="Sedang"></span>
+      <span class="kal-swatch lvl-3" title="Tinggi"></span>
+      <span class="kal-swatch lvl-4" title="Puncak"></span>
+      <span class="kal-leg-text">Banyak</span>
+    </div>
+    <div class="kalender-legend">
+      <span class="kal-swatch-today"></span>
+      <span class="kal-leg-text">Hari ini</span>
+    </div>
+  </div>
+</div>

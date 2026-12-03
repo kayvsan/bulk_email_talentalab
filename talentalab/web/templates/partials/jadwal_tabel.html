@@ -1,0 +1,104 @@
+{% if error %}
+  <div class="alert-box alert-error" style="margin-bottom: 14px;">
+    <div class="alert-content">
+      <b>File Jadwal Bermasalah</b>
+      <div>{{ error }}</div>
+    </div>
+  </div>
+{% endif %}
+
+{% if beban.melebihi %}
+  <div class="alert-box alert-warn" style="margin-bottom: 14px;">
+    <div class="alert-content">
+      <b>Total Jadwal Melebihi Batas Harian ({{ maks_per_hari }}/hari)</b>
+      <div>
+        Hari yang melebihi batas: <b>{{ beban.melebihi | join(', ') }}</b>.
+        Pengiriman tetap otomatis dibatasi oleh sisa kuota global <code>MAKS_PER_HARI={{ maks_per_hari }}</code>.
+      </div>
+    </div>
+  </div>
+{% endif %}
+
+{% if jadwal_berjalan %}
+  <div class="jadwal-running-pill">
+    <span class="engine-dot-pulse"></span>
+    <span>Sedang menjalankan jadwal: <b>{{ jadwal_berjalan }}</b></span>
+  </div>
+{% endif %}
+
+{% if rows %}
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Nama</th>
+          <th>Aktif</th>
+          <th>Jam</th>
+          <th>Hari</th>
+          <th>Jumlah</th>
+          <th>Jeda</th>
+          <th>Filter</th>
+          <th>Jalan Berikutnya</th>
+          <th>Hasil Terakhir</th>
+          <th>Aksi</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for j in rows %}
+          <tr class="{{ 'jadwal-row-off' if not j.aktif }}">
+            <td><b class="contact-name">{{ j.nama }}</b><div class="cell-sub">{{ j.template_nama }}</div></td>
+            <td>
+              <button type="button"
+                      class="btn-mini {{ 'jadwal-toggle-on' if j.aktif else 'jadwal-toggle-off' }}"
+                      hx-post="/jadwal/{{ j.id }}/aktif"
+                      hx-vals='{"aktif": "{{ "false" if j.aktif else "true" }}"}'
+                      hx-target="#pesan"
+                      title="{{ 'Klik untuk menonaktifkan' if j.aktif else 'Klik untuk mengaktifkan' }}">
+                {{ 'Aktif' if j.aktif else 'Nonaktif' }}
+              </button>
+            </td>
+            <td class="mono"><b>{{ j.jam }}</b></td>
+            <td>{{ j.hari_teks }}</td>
+            <td class="mono">{{ j.jumlah }} <span class="cell-sub">(≈{{ j.durasi_menit }}m)</span></td>
+            <td class="mono">{{ j.jeda_min }}–{{ j.jeda_max }} dtk</td>
+            <td>
+              {% set filters = [] %}
+              {% if j.provinsi %}{% set _ = filters.append('prov: ' ~ j.provinsi) %}{% endif %}
+              {% if j.kota %}{% set _ = filters.append('kota: ' ~ j.kota) %}{% endif %}
+              {% if j.sumber %}{% set _ = filters.append('sumber: ' ~ j.sumber) %}{% endif %}
+              {% if filters %}
+                <span class="source-tag">{{ filters | join(' · ') }}</span>
+              {% else %}
+                <span class="cell-muted">Semua</span>
+              {% endif %}
+            </td>
+            <td class="mono">{{ j.berikutnya_teks }}</td>
+            <td>
+              {% if j.hasil_terakhir %}
+                <div class="cell-primary">{{ j.hasil_terakhir }}</div>
+                {% if j.terakhir_jalan %}
+                  <div class="cell-sub">{{ j.terakhir_jalan }}</div>
+                {% endif %}
+              {% else %}
+                <span class="cell-muted">Belum pernah</span>
+              {% endif %}
+            </td>
+            <td class="action-cell">
+              <div class="action-group">
+                <button type="button" class="btn-mini"
+                        data-jadwal='{{ j | tojson }}'
+                        onclick="bukaModalJadwal(this)">Edit</button>
+                <button type="button" class="btn-mini btn-mini-danger"
+                        hx-post="/jadwal/{{ j.id }}/hapus"
+                        hx-target="#pesan"
+                        hx-confirm='Hapus jadwal "{{ j.nama }}"?'>Hapus</button>
+              </div>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% else %}
+  <div class="empty">Belum ada jadwal otomatis. Klik <b>+ Tambah Jadwal</b> untuk membuat jadwal pertama.</div>
+{% endif %}

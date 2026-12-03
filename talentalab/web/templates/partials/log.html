@@ -1,0 +1,2 @@
+{% if lines %}<pre class="log">{% for l in lines %}<span class="{{ 'log-err' if 'GAGAL' in l or 'Error' in l else 'log-head' if l.startswith('=====') else 'log-ok' if 'TERKIRIM' in l or 'SIMULASI' in l else '' }}">{{ l }}</span>{% endfor %}</pre>
+{% else %}<div class="log">Belum ada log. Klik Dry-run untuk mencoba.</div>{% endif %}

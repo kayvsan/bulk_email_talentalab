@@ -1,0 +1,152 @@
+{% set spec = jenis_map[b.jenis] %}
+<div class="konten-card bagian-card" data-jenis="{{ b.jenis }}">
+  <div class="konten-card-header bagian-head">
+    <div class="bagian-title-wrap">
+      <span class="bagian-type-pill">{{ spec.label }}</span>
+      <span class="bagian-hint">{{ spec.deskripsi }}</span>
+    </div>
+    <div class="bagian-actions">
+      <button type="button" class="btn-mini" data-aksi="naik" title="Pindah ke atas" aria-label="Pindah ke atas">↑</button>
+      <button type="button" class="btn-mini" data-aksi="turun" title="Pindah ke bawah" aria-label="Pindah ke bawah">↓</button>
+      <button type="button" class="btn-mini btn-mini-danger" data-aksi="hapus" title="Hapus bagian">Hapus</button>
+    </div>
+  </div>
+
+  <div class="konten-card-body">
+    {% if b.jenis == 'badge' %}
+      <div class="bagian-row-2">
+        <div class="konten-field-group">
+          <div class="konten-field-label"><span>Tag</span></div>
+          <input type="text" data-field="tag" value="{{ b.tag }}" maxlength="{{ spec.max_tag }}" required>
+        </div>
+        <div class="konten-field-group">
+          <div class="konten-field-label"><span>Teks</span></div>
+          <input type="text" data-field="teks" value="{{ b.teks }}" maxlength="{{ spec.max_teks }}" required>
+        </div>
+      </div>
+
+    {% elif b.jenis == 'judul' %}
+      <div class="konten-field-group">
+        <div class="konten-field-label">
+          <span>Baris judul (1–{{ spec.max_baris }} baris)</span>
+          <small class="konten-field-help">Baris ke-2 memakai warna aksen</small>
+        </div>
+        <textarea data-field="baris" rows="3" required>{{ b.baris }}</textarea>
+      </div>
+
+    {% elif b.jenis == 'teks' %}
+      <div class="konten-field-group">
+        <div class="konten-field-label">
+          <span>Isi paragraf</span>
+          <small class="konten-field-help">Baris kosong = paragraf baru, **tebal**</small>
+        </div>
+        <textarea data-field="isi" rows="4" maxlength="{{ spec.max_isi }}" required>{{ b.isi }}</textarea>
+      </div>
+      <div class="inline-options">
+        <label class="check-pill">
+          <input type="checkbox" data-field="sapaan" {{ 'checked' if b.sapaan }}>
+          <span>Paragraf pertama putih tebal (sapaan)</span>
+        </label>
+        <div class="radio-group" data-radio-group="ukuran">
+          <span class="radio-group-label">Ukuran:</span>
+          <label class="radio-pill">
+            <input type="radio" name="ukuran-{{ uid }}" value="normal" {{ 'checked' if b.ukuran != 'kecil' }}>
+            <span>Normal</span>
+          </label>
+          <label class="radio-pill">
+            <input type="radio" name="ukuran-{{ uid }}" value="kecil" {{ 'checked' if b.ukuran == 'kecil' }}>
+            <span>Kecil</span>
+          </label>
+        </div>
+      </div>
+
+    {% elif b.jenis == 'kartu' %}
+      <div class="bagian-items" data-item-jenis="kartu" data-min="{{ spec.min_items }}" data-max="{{ spec.max_items }}">
+        {% for it in b['items'] %}
+          <div class="bagian-item" data-item>
+            <div class="bagian-item-head">
+              <span class="bagian-item-num">Kartu #{{ loop.index }}</span>
+              <div class="bagian-item-controls">
+                <label class="check-pill">
+                  <input type="checkbox" data-field="sorot" {{ 'checked' if it.sorot }}>
+                  <span>Sorot warna aksen</span>
+                </label>
+                <button type="button" class="btn-mini btn-mini-danger" data-aksi="hapus-item">Hapus</button>
+              </div>
+            </div>
+            <div class="bagian-row-2">
+              <div class="konten-field-group">
+                <div class="konten-field-label"><span>Label</span></div>
+                <input type="text" data-field="label" value="{{ it.label }}" maxlength="{{ spec.max_label }}" required>
+              </div>
+              <div class="konten-field-group">
+                <div class="konten-field-label"><span>Judul</span></div>
+                <input type="text" data-field="judul" value="{{ it.judul }}" maxlength="{{ spec.max_judul }}" required>
+              </div>
+            </div>
+            <div class="konten-field-group">
+              <div class="konten-field-label"><span>Isi</span></div>
+              <textarea data-field="isi" rows="2" maxlength="{{ spec.max_isi }}" required>{{ it.isi }}</textarea>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+      <div class="bagian-item-footer">
+        <button type="button" class="btn-mini" data-aksi="tambah-item" data-item-jenis="kartu">+ Tambah kartu</button>
+      </div>
+
+    {% elif b.jenis == 'tombol' %}
+      <div class="bagian-items" data-item-jenis="tombol" data-min="{{ spec.min_items }}" data-max="{{ spec.max_items }}">
+        {% for it in b['items'] %}
+          {% set item_uid = uid ~ '-t' ~ loop.index0 %}
+          <div class="bagian-item" data-item>
+            <div class="bagian-item-head">
+              <span class="bagian-item-num">Tombol #{{ loop.index }}</span>
+              <div class="bagian-item-controls">
+                <div class="radio-group" data-radio-group="gaya">
+                  <label class="radio-pill">
+                    <input type="radio" name="gaya-{{ item_uid }}" value="utama" {{ 'checked' if it.gaya != 'sekunder' }}>
+                    <span>Utama</span>
+                  </label>
+                  <label class="radio-pill">
+                    <input type="radio" name="gaya-{{ item_uid }}" value="sekunder" {{ 'checked' if it.gaya == 'sekunder' }}>
+                    <span>Sekunder</span>
+                  </label>
+                </div>
+                <button type="button" class="btn-mini btn-mini-danger" data-aksi="hapus-item">Hapus</button>
+              </div>
+            </div>
+            <div class="bagian-row-2">
+              <div class="konten-field-group">
+                <div class="konten-field-label"><span>Label</span></div>
+                <input type="text" data-field="label" value="{{ it.label }}" maxlength="{{ spec.max_label }}" required>
+              </div>
+              <div class="konten-field-group">
+                <div class="konten-field-label"><span>Link</span></div>
+                <input type="text" data-field="link" value="{{ it.link }}" maxlength="{{ spec.max_link }}" placeholder="{wa_link}, {website}, atau https://..." required>
+              </div>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+      <div class="bagian-item-footer">
+        <button type="button" class="btn-mini" data-aksi="tambah-item" data-item-jenis="tombol">+ Tambah tombol</button>
+      </div>
+
+    {% elif b.jenis == 'poin' %}
+      <div class="konten-field-group">
+        <div class="konten-field-label">
+          <span>Daftar poin (satu poin per baris)</span>
+          <small class="konten-field-help">Dukung **tebal** & placeholder</small>
+        </div>
+        <textarea data-field="isi" rows="4" maxlength="{{ spec.max_isi }}" required>{{ b.isi }}</textarea>
+      </div>
+
+    {% elif b.jenis == 'garis' %}
+      <div class="garis-preview">
+        <hr>
+        <span>Garis pemisah horizontal antar bagian.</span>
+      </div>
+    {% endif %}
+  </div>
+</div>

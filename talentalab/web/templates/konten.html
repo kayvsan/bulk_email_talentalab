@@ -1,0 +1,280 @@
+{% extends "base.html" %}
+
+{% block title %}Konten Email · TalentaLab Bulk Email{% endblock %}
+{% block page_title %}Dashboard / Konten Email{% endblock %}
+
+{% block content %}
+<section id="section-konten" class="section-block konten-page">
+  <div class="konten-head">
+    <div>
+      <h2>Editor Bagian Email</h2>
+      <p>Edit, hapus, tambah, atau ubah urutan bagian email. Perubahan baru berlaku setelah <b>{{ 'Simpan Template' if template_id else 'Simpan Konten' }}</b>.</p>
+    </div>
+    <div class="konten-badges">
+      <span id="konten-dirty" class="dirty-badge" hidden>Belum disimpan</span>
+      {% if template_id %}
+        <span class="custom-badge">TEMPLATE: {{ template_nama }}</span>
+      {% elif is_custom %}
+        <span class="custom-badge" title="Teks kustom aktif dari data/konten.json">KONTEN KUSTOM AKTIF</span>
+      {% else %}
+        <span class="default-badge" title="Menggunakan teks bawaan">DEFAULT SYSTEM</span>
+      {% endif %}
+    </div>
+  </div>
+
+  <div id="pesan"></div>
+
+  <div class="konten-card template-card">
+    <div class="konten-card-body template-bar">
+      <label class="field-group">
+        <span>Template yang diedit</span>
+        <select id="pilih-template-edit" data-aktif="{{ template_id }}">
+          <option value="">Utama</option>
+          {% for t in daftar_template %}
+            <option value="{{ t.id }}" {{ 'selected' if t.id == template_id }}>{{ t.nama }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="field-group">
+        <span>Simpan isi form sebagai template baru</span>
+        <input type="text" id="template-nama-baru" maxlength="{{ max_nama }}" placeholder="mis. Promo Ramadan">
+      </label>
+      <button type="button" class="btn-engine btn-dry" id="btn-template-baru" hx-post="/konten/template" hx-target="#pesan">
+        <span>Simpan sebagai Baru</span>
+      </button>
+      {% if template_id %}
+        <button type="button" class="btn-engine btn-danger" hx-post="/konten/template/{{ template_id }}/hapus"
+                hx-target="#pesan" hx-confirm='Hapus template "{{ template_nama }}"?'>
+          <span>Hapus Template</span>
+        </button>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if error %}
+    <p role="alert" style="color: var(--red); border: 1px solid var(--err-line); background: var(--err-bg); border-radius: 10px; padding: 12px 14px; margin-bottom: 16px;">
+      {{ error }}<br>
+      Form di bawah menampilkan susunan default. Klik <b>Reset ke Default</b> untuk menghapus file rusak, atau <b>Simpan Konten</b> untuk menimpanya.
+    </p>
+  {% endif %}
+
+  <div class="konten-layout">
+    <!-- Kolom Kiri: Editor Bagian -->
+    <div class="konten-form-column">
+      <form id="form-konten" class="konten-form" hx-post="/konten{{ '?template=' ~ template_id if template_id }}" hx-target="#pesan">
+        <div class="konten-info-card">
+          <div class="konten-info-title">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+            <span>Placeholder &amp; Format</span>
+          </div>
+          <div class="konten-info-tokens">
+            <code>{nama}</code>
+            <code>{nama_ssb}</code>
+            <code>{kota}</code>
+            <code>{provinsi}</code>
+            <code>{pengirim}</code>
+            <code>{unsub}</code>
+            <code>{website}</code>
+            <code>{wa_link}</code>
+          </div>
+          <p class="konten-info-desc">Gunakan <code>**teks tebal**</code> untuk cetak tebal. Header logo, Subject, dan Footer selalu dipertahankan.</p>
+        </div>
+
+        <div class="konten-card">
+          <div class="konten-card-header">
+            <h3>Warna Email</h3>
+          </div>
+          <div class="konten-card-body">
+            <div class="radio-group" id="konten-tema" role="radiogroup" aria-label="Warna email">
+              {% for kunci, t in tema_map.items() %}
+                <label class="radio-pill tema-pill">
+                  <input type="radio" name="tema" value="{{ kunci }}" {{ 'checked' if doc.tema == kunci }}>
+                  <span class="tema-contoh" aria-hidden="true" style="background: {{ t.latar }};">
+                    <i style="background: {{ t.teks }};"></i>
+                    <i style="background: {{ t.aksen_latar }};"></i>
+                    <i style="background: {{ t.kartu[-1][0] }};"></i>
+                  </span>
+                  <span>{{ t.label }}</span>
+                </label>
+              {% endfor %}
+            </div>
+            <div id="warna-custom">
+              {% for kunci, label in label_warna.items() %}
+                <label class="warna-input">
+                  <input type="color" data-warna="{{ kunci }}" value="{{ doc.warna[kunci] | lower }}">
+                  <span>{{ label }}</span>
+                </label>
+              {% endfor %}
+              <small id="warna-peringatan" class="konten-field-help" role="status" hidden>
+                Warna teks dan latar terlalu mirip, email akan sulit dibaca.
+              </small>
+            </div>
+            <small class="konten-field-help">Preview langsung mengikuti pilihan. Email terkirim baru berubah setelah disimpan.</small>
+          </div>
+        </div>
+
+        <!-- Subject (Tetap) -->
+        <div class="konten-card">
+          <div class="konten-card-header">
+            <h3>Subject Email</h3>
+          </div>
+          <div class="konten-card-body">
+            <div class="konten-field-group">
+              <div class="konten-field-label">
+                <span>Subject</span>
+                <small class="konten-field-help">Dapat memakai {nama}, {nama_ssb}, {kota}</small>
+              </div>
+              <input type="text" id="konten-subject" value="{{ doc.subject }}" maxlength="{{ max_subject }}" required>
+            </div>
+          </div>
+        </div>
+
+        <!-- Daftar Bagian Dinamis -->
+        <div id="daftar-bagian" data-maks="{{ maks_bagian }}">
+          {% for b in doc.bagian %}
+            {% set uid = 'b' ~ loop.index0 %}
+            {% include "partials/bagian.html" %}
+          {% endfor %}
+        </div>
+
+        <!-- Bilah Tambah Bagian -->
+        <div class="konten-card tambah-bagian-card">
+          <div class="konten-card-header">
+            <h3>+ Tambah Bagian</h3>
+          </div>
+          <div class="konten-card-body tambah-bagian-bar">
+            {% for j, spec in jenis_map.items() %}
+              <button type="button" class="btn-mini" data-aksi="tambah-bagian" data-jenis="{{ j }}" title="{{ spec.deskripsi }}">
+                + {{ spec.label }}
+              </button>
+            {% endfor %}
+          </div>
+        </div>
+
+        <!-- Footer (Tetap) -->
+        <div class="konten-card">
+          <div class="konten-card-header">
+            <h3>Footer &amp; Unsubscribe</h3>
+          </div>
+          <div class="konten-card-body">
+            <div class="konten-field-group">
+              <div class="konten-field-label">
+                <span>Teks Footer</span>
+                <small class="konten-field-help">Wajib memuat {unsub}</small>
+              </div>
+              <textarea id="konten-footer" rows="3" maxlength="{{ max_footer }}" required>{{ doc.footer }}</textarea>
+            </div>
+          </div>
+        </div>
+
+        <!-- Aksi Sticky -->
+        <div class="konten-actions-bar">
+          <button type="submit" class="btn-engine btn-primary">
+            <svg viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>
+            <span>{{ 'Simpan Template' if template_id else 'Simpan Konten' }}</span>
+          </button>
+
+          {% if not template_id %}
+          <button type="button" class="btn-engine btn-dry"
+                  hx-post="/konten/reset"
+                  hx-target="#pesan"
+                  hx-confirm="Kembalikan susunan &amp; teks email ke pengaturan default bawaan?">
+            <svg viewBox="0 0 24 24"><polyline points="1 4 1 10 7 10"></polyline><polyline points="23 20 23 14 17 14"></polyline><path d="M20.49 9A9 9 0 0 0 5.64 5.64L1 10m22 4l-4.64 4.36A9 9 0 0 1 3.51 15"></path></svg>
+            <span>Reset ke Default</span>
+          </button>
+          {% endif %}
+        </div>
+      </form>
+
+      <!-- Template tersembunyi untuk Tambah Bagian & Tambah Item -->
+      {% for j, contoh in contoh_map.items() %}
+        <template id="tpl-bagian-{{ j }}">
+          {% set b = contoh %}
+          {% set uid = '__UID__' %}
+          {% include "partials/bagian.html" %}
+        </template>
+      {% endfor %}
+
+      <template id="tpl-item-kartu">
+        {% set spec = jenis_map['kartu'] %}
+        <div class="bagian-item" data-item>
+          <div class="bagian-item-head">
+            <span class="bagian-item-num">Kartu Baru</span>
+            <div class="bagian-item-controls">
+              <label class="check-pill">
+                <input type="checkbox" data-field="sorot">
+                <span>Sorot warna aksen</span>
+              </label>
+              <button type="button" class="btn-mini btn-mini-danger" data-aksi="hapus-item">Hapus</button>
+            </div>
+          </div>
+          <div class="bagian-row-2">
+            <div class="konten-field-group">
+              <div class="konten-field-label"><span>Label</span></div>
+              <input type="text" data-field="label" value="FITUR" maxlength="{{ spec.max_label }}" required>
+            </div>
+            <div class="konten-field-group">
+              <div class="konten-field-label"><span>Judul</span></div>
+              <input type="text" data-field="judul" value="Judul fitur baru" maxlength="{{ spec.max_judul }}" required>
+            </div>
+          </div>
+          <div class="konten-field-group">
+            <div class="konten-field-label"><span>Isi</span></div>
+            <textarea data-field="isi" rows="2" maxlength="{{ spec.max_isi }}" required>Deskripsi singkat fitur.</textarea>
+          </div>
+        </div>
+      </template>
+
+      <template id="tpl-item-tombol">
+        {% set spec = jenis_map['tombol'] %}
+        <div class="bagian-item" data-item>
+          <div class="bagian-item-head">
+            <span class="bagian-item-num">Tombol Baru</span>
+            <div class="bagian-item-controls">
+              <div class="radio-group" data-radio-group="gaya">
+                <label class="radio-pill">
+                  <input type="radio" name="gaya-__UID__" value="utama" checked>
+                  <span>Utama</span>
+                </label>
+                <label class="radio-pill">
+                  <input type="radio" name="gaya-__UID__" value="sekunder">
+                  <span>Sekunder</span>
+                </label>
+              </div>
+              <button type="button" class="btn-mini btn-mini-danger" data-aksi="hapus-item">Hapus</button>
+            </div>
+          </div>
+          <div class="bagian-row-2">
+            <div class="konten-field-group">
+              <div class="konten-field-label"><span>Label</span></div>
+              <input type="text" data-field="label" value="Lihat Selengkapnya →" maxlength="{{ spec.max_label }}" required>
+            </div>
+            <div class="konten-field-group">
+              <div class="konten-field-label"><span>Link</span></div>
+              <input type="text" data-field="link" value="{website}" maxlength="{{ spec.max_link }}" placeholder="{wa_link}, {website}, atau https://..." required>
+            </div>
+          </div>
+        </div>
+      </template>
+    </div>
+
+    <!-- Kolom Kanan: Preview Sticky -->
+    <div class="konten-preview-column">
+      <div class="konten-preview-card">
+        <div class="konten-preview-header">
+          <div class="konten-preview-title">
+            <svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+            <span title="Teks dari versi tersimpan, warna sesuai pilihan">Preview Versi Tersimpan</span>
+          </div>
+          <button type="button" class="btn-mini" onclick="document.getElementById('email-preview-iframe').contentWindow.location.reload()">
+            Refresh Preview
+          </button>
+        </div>
+        <div class="konten-preview-frame-wrap">
+          <iframe id="email-preview-iframe" src="/preview{{ '?template=' ~ template_id if template_id }}" title="Preview Email"></iframe>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
