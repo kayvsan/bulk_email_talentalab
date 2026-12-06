@@ -7,6 +7,7 @@
         <th>Nama SSB</th>
         <th>Kota / Provinsi</th>
         <th>Email</th>
+        <th>No. WA</th>
         <th>Sumber</th>
         <th>Status</th>
         <th>Waktu Kirim</th>
@@ -39,6 +40,13 @@
           {% endif %}
         </td>
         <td class="mono email-cell">{{ r.email or '—' }}</td>
+        <td class="mono">
+          {% if r.wa %}
+            {{ r.wa }}
+          {% else %}
+            <span class="cell-muted">—</span>
+          {% endif %}
+        </td>
         <td>
           {% if r.sumber %}
             <span class="source-tag">{{ r.sumber }}</span>

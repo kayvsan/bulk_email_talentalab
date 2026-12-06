@@ -159,6 +159,7 @@ def baca_penerima(path=None, source=None, force_refresh: bool = False):
                         if not email and not nama:
                             continue
                         nama_ssb = str(low.get("nama_ssb") or low.get("nama ssb") or low.get("ssb") or "").strip()
+                        wa = str(low.get("wa") or low.get("no_wa") or low.get("no wa") or low.get("whatsapp") or low.get("telepon") or low.get("hp") or "").strip()
                         kota = str(low.get("kota") or low.get("city") or "").strip()
                         provinsi = str(low.get("provinsi") or low.get("province") or "").strip()
                         sumber = str(low.get("sumber") or low.get("source") or "").strip()
@@ -167,6 +168,7 @@ def baca_penerima(path=None, source=None, force_refresh: bool = False):
                         rows.append({
                             "nama": nama,
                             "email": email,
+                            "wa": wa,
                             "nama_ssb": nama_ssb,
                             "kota": kota,
                             "provinsi": provinsi,
@@ -201,6 +203,7 @@ def baca_penerima(path=None, source=None, force_refresh: bool = False):
             if not email and not nama:
                 continue
             nama_ssb = str(ambil(r, "nama ssb") or ambil(r, "nama_ssb") or ambil(r, "ssb") or "").strip()
+            wa = str(ambil(r, "wa") or ambil(r, "no wa") or ambil(r, "no. wa") or ambil(r, "no. whatsapp") or ambil(r, "whatsapp") or ambil(r, "telepon") or ambil(r, "hp") or "").strip()
             kota = str(ambil(r, "kota") or "").strip()
             provinsi = str(ambil(r, "provinsi") or "").strip()
             sumber = str(ambil(r, "sumber") or "").strip()
@@ -210,6 +213,7 @@ def baca_penerima(path=None, source=None, force_refresh: bool = False):
             rows.append({
                 "nama": nama,
                 "email": email,
+                "wa": wa,
                 "nama_ssb": nama_ssb,
                 "kota": kota,
                 "provinsi": provinsi,

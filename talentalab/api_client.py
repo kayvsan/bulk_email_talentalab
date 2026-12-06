@@ -261,6 +261,7 @@ def ke_internal(item: dict) -> dict:
         "id": str(item.get("id") or "").strip(),
         "nama": nama_pemilik or nama_pelatih,
         "email": str(item.get("email") or "").strip(),
+        "wa": str(item.get("wa") or "").strip(),
         "nama_ssb": str(item.get("nama_ssb") or "").strip(),
         "kota": str(item.get("kota_kab") or "").strip(),
         "provinsi": str(item.get("provinsi") or "").strip(),

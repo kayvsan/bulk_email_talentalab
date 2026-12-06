@@ -458,6 +458,7 @@ def create_app() -> Flask:
                 or q in r.get("kota", "").lower()
                 or q in r.get("provinsi", "").lower()
                 or q in r.get("sumber", "").lower()
+                or q in r.get("wa", "").lower()
             ]
         return render_template(
             "partials/tabel.html",

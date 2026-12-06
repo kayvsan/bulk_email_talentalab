@@ -25,7 +25,7 @@
         <option value="berhenti">Berhenti / Unsubscribe</option>
       {% endif %}
     </select>
-    <input type="search" name="q" placeholder="Cari nama, SSB, kota, atau email…"
+    <input type="search" name="q" placeholder="Cari nama, SSB, kota, email, atau no. WA…"
            hx-get="/partials/tabel" hx-target="#tabel" hx-include=".filters"
            hx-trigger="input changed delay:300ms, search">
     {% if data_source == 'api' %}
