@@ -3164,7 +3164,7 @@ tr:hover td { background: var(--hover-soft); }
 .wa-status.wait { color: var(--amber); border-color: var(--warn-line); }
 .wa-status.off { color: var(--muted); }
 .wa-qr { display: flex; gap: 20px; align-items: center; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
-.wa-qr-svg { width: 140px; height: 140px; flex-shrink: 0; border-radius: 8px; border: 1px solid var(--line); }
+.wa-qr-svg { width: 180px; height: 180px; flex-shrink: 0; border-radius: 8px; border: 1px solid var(--line); }
 .wa-qr-steps { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.8; color: var(--text); }
 
 /* Editor */

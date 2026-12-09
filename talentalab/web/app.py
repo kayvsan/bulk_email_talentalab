@@ -20,6 +20,7 @@ from ..wa import nomor as nomor_wa
 from ..wa import pesan as pesan_wa
 from ..wa import status_wa, template_wa
 from ..wa.mock import qr_svg
+from ..wa.neonize_gw import qr_svg as qr_svg_asli
 from ..wa.runner_wa import RunnerWA
 from ..wa.runner_wa import tail_log as tail_log_wa
 
@@ -784,7 +785,7 @@ def create_app() -> Flask:
         qr = gw.qr() if gw else None
         return render_template(
             "partials/wa_perangkat.html", st=st, error=error, gw=gw,
-            qr=qr_svg(qr) if qr else None,
+            qr=(qr_svg_asli(qr) if gw.nyata else qr_svg(qr)) if qr else None,
             nomor_tampil=nomor_wa.tampil(st.get("nomor") or ""),
         )
 

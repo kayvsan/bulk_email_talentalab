@@ -1,3 +1,6 @@
 openpyxl>=3.1
 python-dotenv>=1.0
 flask>=3.0
+# Blast WA sungguhan (WA_GATEWAY=neonize) dan QR yang bisa dipindai
+neonize>=0.12
+segno>=1.6

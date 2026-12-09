@@ -1,8 +1,7 @@
 """Kontrak gateway WhatsApp.
 
-Halaman /wa dan RunnerWA hanya bicara lewat kontrak ini. Untuk pengiriman nyata,
-buat NeonizeGateway yang mengimplementasikan WAGateway, lalu daftarkan di get_gateway()
-dan set WA_GATEWAY=neonize di .env.
+Halaman /wa dan RunnerWA hanya bicara lewat kontrak ini. WA_GATEWAY=mock memakai
+MockGateway (simulasi); WA_GATEWAY=neonize memakai NeonizeGateway (kirim sungguhan).
 """
 
 import threading
@@ -50,7 +49,12 @@ def get_gateway() -> WAGateway:
                 from .mock import MockGateway
                 _gateway = MockGateway()
             elif config.WA_GATEWAY == "neonize":
-                raise ConfigError("Gateway neonize belum dipasang. Pakai WA_GATEWAY=mock untuk sementara.")
+                try:
+                    from .neonize_gw import NeonizeGateway
+                    import neonize  # noqa: F401  (cek library terpasang)
+                except ImportError as e:
+                    raise ConfigError(f"neonize belum terpasang ({e}). Jalankan: pip install -r requirements.txt") from e
+                _gateway = NeonizeGateway()
             else:
                 raise ConfigError(f"WA_GATEWAY tidak dikenal: {config.WA_GATEWAY!r}.")
         return _gateway

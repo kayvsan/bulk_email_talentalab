@@ -20,5 +20,20 @@ if __name__ == "__main__":
     app = create_app()
     scheduler.mulai_thread(app.extensions["runner"], runner_wa=app.extensions["runner_wa"])
     print(f"Dashboard: http://{config.DASHBOARD_HOST}:{config.DASHBOARD_PORT}")
-    app.run(host=config.DASHBOARD_HOST, port=config.DASHBOARD_PORT,
-            debug=False, threaded=True)
+    gw_wa = None
+    if config.WA_GATEWAY == "neonize":
+        # Sesi WA tersimpan -> sambung ulang otomatis, supaya jadwal WA jalan tanpa pindai QR lagi.
+        from talentalab.config import ConfigError
+        from talentalab.wa.gateway import get_gateway
+        try:
+            gw_wa = get_gateway()
+            if gw_wa.ada_sesi():
+                gw_wa.hubungkan()
+        except ConfigError as e:
+            print(f"Peringatan WA: {e}")
+    try:
+        app.run(host=config.DASHBOARD_HOST, port=config.DASHBOARD_PORT,
+                debug=False, threaded=True)
+    finally:
+        if gw_wa is not None:
+            gw_wa.berhenti()  # tutup koneksi WA (sesi tetap tersimpan)

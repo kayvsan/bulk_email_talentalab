@@ -1,6 +1,5 @@
 """Blast WhatsApp.
 
-Saat ini memakai gateway mock (simulasi). Pengiriman nyata nanti lewat neonize:
-cukup tambahkan kelas gateway baru di gateway.py, sisanya (halaman /wa, antrean,
-template, runner, jadwal) tidak perlu diubah.
+Gateway dipilih lewat WA_GATEWAY: "mock" (simulasi) atau "neonize" (kirim sungguhan,
+lihat neonize_gw.py). Halaman /wa, antrean, template, runner, dan jadwal sama untuk keduanya.
 """

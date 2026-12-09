@@ -1,7 +1,10 @@
 """Tes halaman Blast WA (gateway mock): nomor, pesan, template, antrean, runner, route, dan jadwal WA."""
 
 import io
+import sys
 import tempfile
+import threading
+import time
 import unittest
 from contextlib import ExitStack
 from datetime import datetime
@@ -13,8 +16,10 @@ from talentalab.config import ConfigError
 from talentalab.web import create_app
 from talentalab.wa import antrean, nomor, pesan, status_wa, template_wa
 from talentalab.wa import runner_wa as runner_wa_mod
-from talentalab.wa.gateway import set_gateway
+from talentalab.wa import neonize_gw
+from talentalab.wa.gateway import GatewayError, get_gateway, set_gateway
 from talentalab.wa.mock import MockGateway, qr_svg
+from talentalab.wa.neonize_gw import NeonizeGateway
 from talentalab.wa.runner_wa import RunnerWA
 
 HTMX = {"HX-Request": "true"}
@@ -273,3 +278,165 @@ class JadwalWaTests(_Lingkungan):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ================= Gateway neonize (client palsu, tanpa jaringan) =================
+
+class _Resp:
+    def __init__(self, **kw):
+        self.__dict__.update(kw)
+
+
+class FakeClient:
+    """Meniru bagian NewClient neonize yang dipakai NeonizeGateway."""
+
+    def __init__(self, terdaftar=("6281234567890",), gagal_kirim=False):
+        self.terdaftar = set(terdaftar)
+        self.gagal_kirim = gagal_kirim
+        self.kiriman = []
+        self.logout_dipanggil = False
+        self._berhenti = threading.Event()
+
+    def connect(self):
+        self._berhenti.wait(5)
+
+    def stop(self):
+        self._berhenti.set()
+
+    def logout(self):
+        self.logout_dipanggil = True
+
+    def get_me(self):
+        return _Resp(JID=_Resp(User="6280000000001"), PushName="Admin TalentaLab")
+
+    def is_on_whatsapp(self, *nomor):
+        return [_Resp(Query=n, IsIn=n in self.terdaftar, JID=f"JID:{n}") for n in nomor]
+
+    def _kirim(self, jenis, *args, **kw):
+        if self.gagal_kirim:
+            raise RuntimeError("koneksi putus")
+        self.kiriman.append((jenis, args, kw))
+        return _Resp(ID=f"MSG{len(self.kiriman)}")
+
+    def send_message(self, *a, **kw):
+        return self._kirim("teks", *a, **kw)
+
+    def send_image(self, *a, **kw):
+        return self._kirim("gambar", *a, **kw)
+
+    def send_document(self, *a, **kw):
+        return self._kirim("dokumen", *a, **kw)
+
+
+class NeonizeGatewayTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.sesi = Path(self.tmp.name) / "sesi.sqlite3"
+        self.client = FakeClient()
+        self.gw = NeonizeGateway(sesi=self.sesi, buat_client=lambda: self.client)
+
+    def tearDown(self):
+        self.gw.berhenti()
+        self.tmp.cleanup()
+
+    def _tautkan(self):
+        self.gw.hubungkan()
+        self.gw._on_qr(self.client, b"2@kode-qr")
+        self.gw._on_connected(self.client, None)
+
+    def test_alur_qr_lalu_terhubung(self):
+        self.gw.hubungkan()
+        self.gw.hubungkan()  # idempoten
+        self.assertFalse(self.gw.status()["menunggu_qr"])
+        self.gw._on_qr(self.client, b"2@kode-qr")
+        self.assertEqual(self.gw.qr(), "2@kode-qr")
+        self.assertTrue(self.gw.status()["menunggu_qr"])
+        self.assertIn("<svg", neonize_gw.qr_svg(self.gw.qr()))
+        self.gw._on_connected(self.client, None)
+        st = self.gw.status()
+        self.assertTrue(st["terhubung"])
+        self.assertEqual((st["nomor"], st["nama"]), ("6280000000001", "Admin TalentaLab"))
+        self.assertIsNone(self.gw.qr())
+
+    def test_kirim_teks_dan_nomor_tidak_terdaftar(self):
+        with self.assertRaises(GatewayError):  # belum terhubung
+            self.gw.kirim_teks("6281234567890@s.whatsapp.net", "Halo")
+        self._tautkan()
+        self.assertEqual(self.gw.kirim_teks("6281234567890@s.whatsapp.net", "Halo"), "MSG1")
+        self.assertEqual(self.client.kiriman[0][:2], ("teks", ("JID:6281234567890", "Halo")))
+        with self.assertRaisesRegex(GatewayError, "tidak terdaftar"):
+            self.gw.kirim_teks("6289999999999@s.whatsapp.net", "Halo")
+
+    def test_error_client_dibungkus(self):
+        self.client.gagal_kirim = True
+        self._tautkan()
+        with self.assertRaisesRegex(GatewayError, "koneksi putus"):
+            self.gw.kirim_teks("6281234567890@s.whatsapp.net", "Halo")
+
+    def test_kirim_media_gambar_dan_dokumen(self):
+        self._tautkan()
+        jid = "6281234567890@s.whatsapp.net"
+        self.gw.kirim_media(jid, "/x/ab12cd34-poster.png", "Cek ini", "gambar")
+        self.gw.kirim_media(jid, "/x/ab12cd34-brosur.pdf", "", "dokumen")
+        (j1, a1, k1), (j2, a2, k2) = self.client.kiriman
+        self.assertEqual((j1, k1["caption"]), ("gambar", "Cek ini"))
+        self.assertEqual(j2, "dokumen")
+        self.assertEqual((k2["filename"], k2["mimetype"], k2["caption"]), ("brosur.pdf", "application/pdf", None))
+
+    def test_putuskan_logout_dan_hapus_sesi(self):
+        self.sesi.write_text("x")
+        self._tautkan()
+        self.gw.putuskan()
+        self.assertTrue(self.client.logout_dipanggil)
+        self.assertFalse(self.sesi.exists())
+        self.assertFalse(self.gw.status()["terhubung"])
+
+    def test_berhenti_menyimpan_sesi(self):
+        self.sesi.write_text("x")
+        self._tautkan()
+        self.gw.berhenti()
+        self.assertFalse(self.client.logout_dipanggil)
+        self.assertTrue(self.sesi.exists())
+
+    def test_logout_dari_ponsel(self):
+        self.sesi.write_text("x")
+        self._tautkan()
+        self.gw._on_logged_out(self.client, None)
+        self.assertFalse(self.gw.status()["terhubung"])
+        for _ in range(50):
+            if not self.sesi.exists():
+                break
+            time.sleep(0.02)
+        self.assertFalse(self.sesi.exists())
+
+    def test_get_gateway_neonize_tanpa_library(self):
+        set_gateway(None)
+        with mock.patch.object(config, "WA_GATEWAY", "neonize"), \
+                mock.patch.dict(sys.modules, {"neonize": None}):
+            with self.assertRaisesRegex(ConfigError, "neonize belum terpasang"):
+                get_gateway()
+        set_gateway(None)
+
+
+class RunnerNyataTests(_Lingkungan):
+    def test_kirim_nyata_lewat_gateway_neonize(self):
+        client = FakeClient(terdaftar=("6281234567890",))
+        gw = NeonizeGateway(sesi=Path(self.tmp.name) / "sesi.sqlite3", buat_client=lambda: client)
+        gw.hubungkan()
+        gw._on_connected(client, None)
+        try:
+            with mock.patch.object(runner_wa_mod.random, "randint", return_value=0), \
+                    mock.patch.object(config, "WA_MAKS_PER_HARI", 5):
+                r = RunnerWA(gateway_factory=lambda: gw)
+                ok, teks = r.mulai_kirim("real", teks="Halo {nama}")
+                self.assertTrue(ok, teks)
+                r.tunggu(5)
+        finally:
+            gw.berhenti()
+        riwayat = status_wa.muat()
+        self.assertEqual(riwayat["6281234567890"]["status"], "terkirim")
+        self.assertEqual(riwayat["6281311112222"]["status"], "gagal")
+        self.assertEqual(client.kiriman[0][1], ("JID:6281234567890", "Halo Budi"))
+        log = config.WA_LOG_FILE.read_text(encoding="utf-8")
+        self.assertIn("Selesai: 1 berhasil, 1 gagal.", log)
+        self.assertEqual(status_wa.terkirim_hari_ini(), 1)
