@@ -1,0 +1,53 @@
+<div class="wa-device">
+  <span class="wa-device-icon {{ 'on' if st.terhubung else 'wait' if st.menunggu_qr else 'off' }}" aria-hidden="true">
+    <svg viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2"></rect><line x1="11" y1="18" x2="13" y2="18"></line></svg>
+  </span>
+  <div class="wa-device-meta">
+    <div class="wa-device-title">
+      {% if st.terhubung %}{{ st.nama }} <span class="mono wa-device-num">{{ nomor_tampil }}</span>
+      {% elif st.menunggu_qr %}Menunggu pindai QR
+      {% else %}WhatsApp belum terhubung{% endif %}
+      {% if st.terhubung %}
+        <span class="wa-status on"><span class="wa-status-dot"></span>Terhubung</span>
+      {% elif st.menunggu_qr %}
+        <span class="wa-status wait"><span class="wa-status-dot"></span>Menunggu</span>
+      {% else %}
+        <span class="wa-status off"><span class="wa-status-dot"></span>Terputus</span>
+      {% endif %}
+    </div>
+    <div class="wa-device-sub">
+      {% if error %}
+        <span class="wa-text-err">{{ error }}</span>
+      {% elif gw and not gw.nyata %}
+        <b>Mode simulasi</b> · gateway belum terpasang (<code>WA_GATEWAY=mock</code>), belum ada pesan yang benar-benar terkirim.
+      {% elif not st.terhubung %}
+        Tautkan nomor pengirim untuk mulai blast.
+      {% else %}
+        Siap mengirim.
+      {% endif %}
+    </div>
+  </div>
+  <div class="wa-device-actions">
+    {% if error %}
+    {% elif st.terhubung %}
+      <button type="button" class="btn-mini btn-mini-danger" hx-post="/wa/putuskan" hx-target="#pesan"
+              hx-confirm="Putuskan perangkat WhatsApp? Anda perlu memindai QR lagi untuk menghubungkan.">Putuskan</button>
+    {% elif qr %}
+      <button type="button" class="btn-mini" hx-post="/wa/putuskan" hx-target="#pesan">Batal</button>
+    {% else %}
+      <button type="button" class="btn-engine btn-dry" hx-post="/wa/hubungkan" hx-target="#pesan"><span>Hubungkan perangkat</span></button>
+    {% endif %}
+  </div>
+</div>
+
+{% if qr and not st.terhubung %}
+  <div class="wa-qr">
+    {{ qr | safe }}
+    <ol class="wa-qr-steps">
+      <li>Buka WhatsApp di ponsel.</li>
+      <li>Ketuk <b>Perangkat tertaut</b> → <b>Tautkan perangkat</b>.</li>
+      <li>Arahkan kamera ke kode ini.</li>
+      {% if gw and not gw.nyata %}<li class="cell-muted">Simulasi: terhubung otomatis dalam beberapa detik.</li>{% endif %}
+    </ol>
+  </div>
+{% endif %}

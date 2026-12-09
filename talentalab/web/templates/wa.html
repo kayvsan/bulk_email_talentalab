@@ -1,0 +1,184 @@
+{% extends "base.html" %}
+
+{% block title %}Blast WA · TalentaLab Bulk Email{% endblock %}
+{% block page_title %}Dashboard / Blast WhatsApp{% endblock %}
+
+{% block content %}
+<section id="section-wa" class="section-block ops-page wa-page">
+  <div class="ops-head">
+    <h2>Blast WhatsApp</h2>
+    <p>Tulis pesan, pilih target, lalu uji dengan Simulasi sebelum mengirim.</p>
+  </div>
+
+  <div id="pesan">{% if info %}{% with teks=info, ok=true %}{% include "partials/pesan.html" %}{% endwith %}{% endif %}</div>
+
+  {% if gw_error %}
+    <div class="alert-box alert-error"><div class="alert-content"><b>Gateway WhatsApp</b><div>{{ gw_error }}</div></div></div>
+  {% endif %}
+
+  <div id="wa-perangkat" class="ops-card wa-device-card" hx-get="/partials/wa/perangkat"
+       hx-trigger="load, every 3s, refresh from:body">
+    <div class="empty">Memeriksa perangkat…</div>
+  </div>
+
+  <div class="wa-grid">
+    <form id="wa-pesan" class="ops-card" onsubmit="return false">
+      <div class="ops-card-head">
+        <div class="wa-step-head">
+          <span class="wa-step">1</span>
+          <div>
+            <h3>Tulis pesan</h3>
+            <p>Pilih template atau tulis pesan baru.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="wa-template-bar">
+        <label class="field-group">
+          <span>Template</span>
+          <select name="template" hx-get="/wa" hx-target=".content" hx-select=".content" hx-swap="outerHTML"
+                  hx-push-url="true" hx-trigger="change">
+            <option value="">Pesan baru</option>
+            {% for t in daftar_template %}
+              <option value="{{ t.id }}" {{ 'selected' if t.id == wa_tpl.id }}>{{ t.nama }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label class="field-group">
+          <span>Nama template</span>
+          <input type="text" name="nama_template" maxlength="60" value="{{ wa_tpl.nama }}" placeholder="mis. Promo Kota Batu">
+        </label>
+      </div>
+
+      <div class="wa-editor">
+        <div class="wa-toolbar" role="toolbar" aria-label="Format teks">
+          <button type="button" class="wa-tool" onclick="bungkusWa('*')" title="Tebal (*teks*)"><b>B</b></button>
+          <button type="button" class="wa-tool" onclick="bungkusWa('_')" title="Miring (_teks_)"><i>I</i></button>
+          <button type="button" class="wa-tool" onclick="bungkusWa('~')" title="Coret (~teks~)"><s>S</s></button>
+          <button type="button" class="wa-tool mono" onclick="bungkusWa('```')" title="Monospace (```teks```)">&lt;/&gt;</button>
+          <span class="wa-counter"><span id="wa-hitung">{{ wa_tpl.teks | length }}</span> / {{ maks_karakter }}</span>
+        </div>
+        <textarea id="wa-teks" name="teks" rows="9" maxlength="{{ maks_karakter }}"
+                  placeholder="Halo {nama}, kami dari TalentaLab…" oninput="hitungWa(this)">{{ wa_tpl.teks }}</textarea>
+        <div class="wa-tokens">
+          <span class="wa-tokens-label">Sisipkan:</span>
+          {% for k, label in token %}
+            <button type="button" class="wa-token" onclick="sisipTokenWa('{{ k }}')" title="Sisipkan {{ '{' ~ k ~ '}' }}">{{ label }}</button>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div id="wa-lampiran">{% include "partials/wa_lampiran.html" %}</div>
+
+      <div class="wa-card-foot">
+        {% if wa_tpl.id %}
+          <button type="button" class="btn-mini btn-mini-danger" hx-post="/wa/template/{{ wa_tpl.id }}/hapus"
+                  hx-target="#pesan" hx-confirm='Hapus template WA "{{ wa_tpl.nama }}"?'>Hapus template</button>
+          <span class="wa-foot-spacer"></span>
+          <button type="button" class="btn-mini" hx-post="/wa/template" hx-include="#wa-pesan" hx-vals='{"baru": "1"}'
+                  hx-target="#pesan">Simpan sebagai baru</button>
+          <button type="button" class="btn-engine btn-dry" hx-post="/wa/template" hx-include="#wa-pesan"
+                  hx-target="#pesan"><span>Simpan perubahan</span></button>
+        {% else %}
+          <span class="wa-foot-spacer"></span>
+          <button type="button" class="btn-engine btn-dry" hx-post="/wa/template" hx-include="#wa-pesan"
+                  hx-target="#pesan"><span>Simpan sebagai template</span></button>
+        {% endif %}
+      </div>
+    </form>
+
+    <div class="ops-card wa-preview-card">
+      <div class="ops-card-head">
+        <div>
+          <h3>Preview</h3>
+          <p>Contoh untuk penerima pertama di antrean.</p>
+        </div>
+      </div>
+      <div id="wa-preview" hx-get="/partials/wa/preview" hx-include="#wa-pesan, #wa-target"
+           hx-trigger="load, input changed delay:400ms from:#wa-teks, wa-lampiran from:body, change from:#wa-target, reset from:#wa-target delay:50ms">
+        <div class="empty">Memuat preview…</div>
+      </div>
+    </div>
+  </div>
+
+  <form id="wa-target" class="ops-card" onsubmit="return false">
+    <div class="ops-card-head">
+      <div class="wa-step-head">
+        <span class="wa-step">2</span>
+        <div>
+          <h3>Pilih target</h3>
+          <p>Kosongkan filter untuk semua penerima yang punya nomor WA.</p>
+        </div>
+      </div>
+      <button type="reset" class="btn-mini" title="Hapus filter dan pengaturan">Reset</button>
+    </div>
+    <div class="wa-target-grid">
+      {% if data_source == 'api' %}
+        {% for name, label, semua, opsi in [
+          ('provinsi', 'Provinsi', 'Semua provinsi', opsi_provinsi),
+          ('kota', 'Kota/Kabupaten', 'Semua kota/kab', opsi_kota),
+          ('sumber', 'Sumber data', 'Semua sumber', opsi_sumber)] %}
+          <label class="field-group">
+            <span>{{ label }}</span>
+            <select name="{{ name }}">
+              <option value="">{{ semua }}</option>
+              {% for o in opsi %}<option value="{{ o }}">{{ o }}</option>{% endfor %}
+            </select>
+          </label>
+        {% endfor %}
+      {% endif %}
+      <label class="field-group">
+        <span>Batas jumlah</span>
+        <input type="number" name="batas" min="1" placeholder="Semua">
+      </label>
+      <div class="field-group">
+        <span>Jeda antar pesan (detik)</span>
+        <div class="wa-range">
+          <input type="number" name="jeda_min" min="5" max="3600" value="{{ jeda_min }}" aria-label="Jeda minimum">
+          <span>–</span>
+          <input type="number" name="jeda_max" min="5" max="3600" value="{{ jeda_max }}" aria-label="Jeda maksimum">
+        </div>
+      </div>
+    </div>
+  </form>
+
+  <div class="wa-step-title">
+    <span class="wa-step">3</span>
+    <h3>Jalankan</h3>
+  </div>
+  <div id="wa-panel" hx-get="/partials/wa/panel" hx-include="#wa-target"
+       hx-trigger="load, every 3s [!modalTerbuka()], refresh[!modalTerbuka()] from:body, change from:#wa-target, reset from:#wa-target delay:50ms">
+    <div class="empty">Memuat panel blast WA…</div>
+  </div>
+
+  <div class="ops-card">
+    <div class="ops-card-head">
+      <div>
+        <h3>Penerima WhatsApp</h3>
+        <p>Nomor dinormalisasi ke format 62…; nomor dobel hanya dikirimi sekali.</p>
+      </div>
+      <form id="wa-tabs" class="ops-tabs" onsubmit="return false">
+        <label><input type="radio" name="tab" value="antrean" checked><span>Antrean</span></label>
+        <label><input type="radio" name="tab" value="tidak_valid"><span>Nomor tidak valid</span></label>
+        <label><input type="radio" name="tab" value="sudah"><span>Riwayat</span></label>
+      </form>
+    </div>
+    <div id="antrean" hx-get="/partials/wa/antrean" hx-include="#wa-tabs, #wa-target"
+         hx-trigger="load, every 5s, refresh from:body, change from:#wa-tabs, change from:#wa-target, reset from:#wa-target delay:50ms">
+      <div class="empty">Memuat daftar…</div>
+    </div>
+  </div>
+
+  <div class="ops-card ops-log-card">
+    <div class="ops-card-head">
+      <div>
+        <h3>Log</h3>
+        <p>50 baris terakhir proses blast WA.</p>
+      </div>
+    </div>
+    <div id="log" hx-get="/partials/wa/log" hx-trigger="load, every 3s, refresh from:body">
+      <div class="empty">Memuat log…</div>
+    </div>
+  </div>
+</section>
+{% endblock %}

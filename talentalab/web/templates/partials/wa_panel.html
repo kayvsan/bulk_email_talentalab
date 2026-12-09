@@ -1,0 +1,93 @@
+<div class="overview-container ops-panel">
+  <div class="engine-bar {{ 'is-running' if jalan }}">
+    <div class="engine-status">
+      {% if jalan %}
+        <div class="engine-pill running">
+          <span class="engine-dot-pulse"></span>
+          <div class="engine-text">
+            <div class="engine-heading">
+              <span class="engine-mode-tag {{ 'dry' if mode == 'dry' else 'real' }}">{{ 'SIMULASI' if mode == 'dry' else 'KIRIM SUNGGUHAN' }}</span>
+              <span class="engine-state">BLAST WA BERJALAN · {{ progres[0] }}/{{ progres[1] }}</span>
+            </div>
+            <div class="engine-subtext">
+              Mulai sejak {{ mulai.strftime('%H:%M:%S') if mulai else 'baru saja' }}
+              {% if stop_diminta %} · <span class="engine-stopping">Menunggu berhenti…</span>{% endif %}
+            </div>
+          </div>
+        </div>
+      {% else %}
+        <div class="engine-pill standby">
+          <span class="engine-dot-standby"></span>
+          <div class="engine-text">
+            <div class="engine-heading">
+              <span class="engine-mode-tag idle">STANDBY</span>
+              <span class="engine-state">SIAP BLAST WA</span>
+            </div>
+            <div class="engine-subtext">Klik <b>Simulasi</b> untuk mencoba tanpa mengirim pesan.</div>
+          </div>
+        </div>
+      {% endif %}
+    </div>
+
+    <div class="engine-actions">
+      <button class="btn-engine btn-dry" hx-post="/wa/kirim?mode=dry" hx-target="#pesan" hx-include="#wa-pesan, #wa-target"
+              {{ 'disabled' if jalan or not d.antrean }} title="Jalankan simulasi tanpa mengirim pesan">
+        <svg viewBox="0 0 24 24"><path d="M10 2v7.31L4.17 19.34A2 2 0 0 0 5.89 22h12.22a2 2 0 0 0 1.72-2.66L14 9.31V2"></path><line x1="8.5" y1="2" x2="15.5" y2="2"></line><line x1="7" y1="14" x2="17" y2="14"></line></svg>
+        <span>Simulasi</span>
+      </button>
+      <span class="wa-btn-wrap" title="{{ alasan_nyata if not bisa_nyata else 'Kirim pesan WhatsApp sungguhan' }}">
+        <button class="btn-engine btn-primary" hx-post="/wa/kirim?mode=real" hx-target="#pesan" hx-include="#wa-pesan, #wa-target"
+                hx-confirm="Kirim WhatsApp SUNGGUHAN ke {{ d.antrean | length }} nomor di antrean (kuota sisa {{ [maks - hari_ini, 0] | max }})?"
+                {{ 'disabled' if jalan or not bisa_nyata or not d.antrean }}>
+          <svg viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
+          <span>Kirim WA</span>
+        </button>
+      </span>
+      <button class="btn-engine btn-danger" hx-post="/wa/stop" hx-target="#pesan"
+              {{ 'disabled' if not jalan or stop_diminta }} title="Hentikan blast WA">
+        <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"></rect></svg>
+        <span>Stop</span>
+      </button>
+    </div>
+  </div>
+
+  {% set pct_kuota = [((hari_ini * 100) / maks) | round | int, 100] | min if maks else 0 %}
+  <div class="ops-stats">
+    <div class="ops-stat">
+      <span class="ops-stat-label">Antrean WA</span>
+      <b class="ops-stat-value blue-val">{{ d.antrean | length }}</b>
+      <span class="ops-stat-note">dari {{ d.total }} penerima</span>
+    </div>
+    <div class="ops-stat">
+      <span class="ops-stat-label">Kuota hari ini</span>
+      <b class="ops-stat-value">{{ hari_ini }}<small>/{{ maks }}</small></b>
+      <div class="quota-bar-track" role="progressbar" aria-label="Kuota WA terpakai" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ pct_kuota }}">
+        <div class="quota-bar-fill" style="width: {{ pct_kuota }}%"></div>
+      </div>
+    </div>
+    <div class="ops-stat">
+      <span class="ops-stat-label">Nomor tidak valid</span>
+      <b class="ops-stat-value {{ 'red-val' if d.tidak_valid }}">{{ d.tidak_valid | length }}</b>
+      <span class="ops-stat-note">{{ 'kosong / format salah' if d.tidak_valid else 'semua valid' }}</span>
+    </div>
+    <div class="ops-stat">
+      <span class="ops-stat-label">Sudah diproses</span>
+      <b class="ops-stat-value lime-val">{{ d.sudah | length }}</b>
+      <span class="ops-stat-note">{{ simulasi_n }} di antaranya simulasi</span>
+    </div>
+  </div>
+
+  {% if simulasi_n and not jalan %}
+    <div class="recovery-bar">
+      <div class="recovery-info"><b>Riwayat simulasi:</b> <span>{{ simulasi_n }} nomor ditandai simulasi dan keluar dari antrean.</span></div>
+      <div class="recovery-actions">
+        <button class="btn-mini btn-mini-info" hx-post="/wa/riwayat-simulasi/hapus" hx-target="#pesan"
+                hx-confirm="Hapus {{ simulasi_n }} riwayat simulasi agar nomor kembali ke antrean?">Kembalikan ke antrean</button>
+      </div>
+    </div>
+  {% endif %}
+
+  {% if error %}
+    <div class="alert-box alert-error"><div class="alert-content"><b>Peringatan</b><div>{{ error }}</div></div></div>
+  {% endif %}
+</div>

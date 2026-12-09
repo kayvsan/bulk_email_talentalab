@@ -1,0 +1,32 @@
+<div class="wa-phone">
+  <div class="wa-phone-head">
+    <span class="wa-avatar">{{ (contoh.nama_ssb or contoh.nama or '?')[:1] | upper }}</span>
+    <div>
+      <div class="wa-phone-name">{{ contoh.nama_ssb or contoh.nama or 'Penerima' }}</div>
+      <div class="wa-phone-sub">{{ nomor_tampil or 'nomor contoh' }}</div>
+    </div>
+  </div>
+  <div class="wa-phone-body">
+    {% if kosong and not lampiran %}
+      <div class="wa-empty-bubble">Belum ada pesan.<br>Mulai mengetik di kolom sebelah kiri.</div>
+    {% else %}
+      <div class="wa-bubble">
+        {% if lampiran %}
+          {% if lampiran.jenis == 'gambar' %}
+            <img src="/wa/lampiran/{{ lampiran.nama }}" alt="Lampiran" class="wa-bubble-img">
+          {% else %}
+            <div class="wa-bubble-doc"><span class="wa-lampiran-doc">PDF</span><span>{{ lampiran.label }}</span></div>
+          {% endif %}
+        {% endif %}
+        {% if not kosong %}<div class="wa-bubble-text">{{ html }}</div>{% endif %}
+        <div class="wa-bubble-meta">{{ jam }} <span class="wa-ticks" aria-label="terkirim">✓✓</span></div>
+      </div>
+    {% endif %}
+  </div>
+</div>
+{% if asing %}
+  <div class="alert-box alert-warn wa-preview-warn"><div class="alert-content">
+    <b>Variabel tidak dikenal</b>
+    <div>{% for a in asing %}<code>{{ '{' ~ a ~ '}' }}</code>{{ ', ' if not loop.last }}{% endfor %} tidak akan diganti. Blast ditolak sampai diperbaiki.</div>
+  </div></div>
+{% endif %}

@@ -749,7 +749,8 @@ function updateEstimasiJadwal() {
   if (jml > 0 && jmin > 0 && jmax >= jmin) {
     const avg = Math.round((jmin + jmax) / 2);
     const menit = Math.max(1, Math.round((jml * avg) / 60));
-    el.textContent = `Estimasi durasi: ${jml} email × rata-rata ${avg} dtk ≈ ${menit} menit.`;
+    const wa = document.querySelector('#form-jadwal input[name="channel"]:checked')?.value === 'wa';
+    el.textContent = `Estimasi durasi: ${jml} ${wa ? 'pesan WA' : 'email'} × rata-rata ${avg} dtk ≈ ${menit} menit.`;
   } else {
     el.textContent = 'Pastikan jumlah ≥ 1 dan 5 ≤ jeda min ≤ jeda maks ≤ 3600 detik.';
   }
@@ -785,6 +786,11 @@ function bukaModalJadwal(btn) {
     const selTpl = document.getElementById('jadwal-template');
     selTpl.value = j.template || '';
     selTpl._sinkron?.();
+    const ch = j.channel === 'wa' ? 'wa' : 'email';
+    form.querySelector(`input[name="channel"][value="${ch}"]`).checked = true;
+    const selWa = document.getElementById('jadwal-wa-template');
+    if (selWa && j.wa_template) { selWa.value = j.wa_template; selWa._sinkron?.(); }
+    ubahChannelJadwal(false);
     const hariSet = new Set((j.hari || []).map(Number));
     form.querySelectorAll('input[name="hari"]').forEach((cb) => {
       cb.checked = hariSet.has(parseInt(cb.value, 10));
@@ -796,6 +802,7 @@ function bukaModalJadwal(btn) {
     document.getElementById('jadwal-id').value = '';
     document.getElementById('jadwal-aktif').value = 'true';
     pilihHariJadwal('kerja');
+    ubahChannelJadwal();
   }
   updateEstimasiJadwal();
   modal.showModal();
@@ -824,3 +831,61 @@ document.addEventListener('htmx:afterSwap', (evt) => {
   const el = evt.detail.target.querySelector('.tablewrap');
   if (el) el.scrollTop = _antreanScroll;
 });
+
+// ================= BLAST WA: editor pesan =================
+function hitungWa(el) {
+  const out = document.getElementById('wa-hitung');
+  if (out && el) out.textContent = el.value.length;
+}
+
+function _ubahTeksWa(fn) {
+  const ta = document.getElementById('wa-teks');
+  if (!ta) return;
+  const a = ta.selectionStart, b = ta.selectionEnd;
+  const [sisip, posA, posB] = fn(ta.value.slice(a, b));
+  ta.setRangeText(sisip, a, b, 'end');
+  ta.focus();
+  ta.setSelectionRange(a + posA, a + posB);
+  hitungWa(ta);
+  ta.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+function sisipTokenWa(nama) {
+  const t = '{' + nama + '}';
+  _ubahTeksWa(() => [t, t.length, t.length]);
+}
+
+function bungkusWa(tanda) {
+  _ubahTeksWa((pilih) => {
+    const isi = pilih || 'teks';
+    // Tanpa seleksi: pilih kata contoh agar langsung bisa diketik ulang
+    return [tanda + isi + tanda, tanda.length, tanda.length + isi.length];
+  });
+}
+
+// Jadwal: tukar template, batas jumlah, dan jeda default sesuai channel (email / WA)
+function ubahChannelJadwal(isiDefault = true) {
+  const form = document.getElementById('form-jadwal');
+  if (!form) return;
+  const wa = form.querySelector('input[name="channel"]:checked')?.value === 'wa';
+  const blokEmail = document.getElementById('jadwal-template-email');
+  const blokWa = document.getElementById('jadwal-template-wa');
+  blokEmail.hidden = wa;
+  blokWa.hidden = !wa;
+  const aktif = wa ? blokWa : blokEmail;
+  const jumlah = document.getElementById('jadwal-jumlah');
+  jumlah.max = aktif.dataset.maks;
+  document.getElementById('jadwal-jumlah-maks').textContent = aktif.dataset.maks;
+  if (isiDefault) {
+    if (parseInt(jumlah.value, 10) > parseInt(aktif.dataset.maks, 10)) jumlah.value = aktif.dataset.maks;
+    document.getElementById('jadwal-jeda-min').value = aktif.dataset.jedaMin;
+    document.getElementById('jadwal-jeda-max').value = aktif.dataset.jedaMax;
+  }
+  updateEstimasiJadwal();
+}
+
+// Dipakai filter hx-trigger: jangan polling saat dialog konfirmasi terbuka.
+// (Selector berkurung siku di dalam filter [...] membuat htmx gagal parse.)
+function modalTerbuka() {
+  return !!document.querySelector('dialog[open]');
+}

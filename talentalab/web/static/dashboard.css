@@ -3120,3 +3120,160 @@ tr:hover td { background: var(--hover-soft); }
 .pengaturan-page .bagian-row-2 { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
 .pengaturan-page a { color: var(--accent-text); }
 .pengaturan-aksi { display: flex; flex-wrap: wrap; gap: 10px; }
+
+/* ================= HALAMAN BLAST WA ================= */
+.wa-page { gap: 20px; }
+.wa-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(320px, 1fr); gap: 20px; align-items: start; }
+.wa-page code { font-size: 12px; }
+.wa-page .field-group input, .wa-page .field-group select { height: 42px; box-sizing: border-box; }
+.wa-page .field-group input { background: var(--card); }
+.wa-page .field-group select { width: 100%; padding: 0 12px; font-size: 14px; background: var(--bg); }
+
+/* Penomoran langkah */
+.wa-step-head { display: flex; gap: 12px; align-items: flex-start; }
+.wa-step {
+  display: inline-grid; place-items: center; flex-shrink: 0;
+  width: 26px; height: 26px; border-radius: 50%;
+  border: 1px solid var(--line-light);
+  font: 700 12px Inter, sans-serif; color: var(--accent-text);
+}
+.wa-step-title { display: flex; align-items: center; gap: 12px; margin: 4px 0 -8px; }
+.wa-step-title h3 { margin: 0; font-size: 16px; color: var(--heading); }
+
+/* Perangkat (strip horizontal) */
+.wa-device-card { padding: 14px 20px; }
+.wa-device { display: flex; align-items: center; gap: 14px; }
+.wa-device-icon {
+  display: inline-grid; place-items: center; flex-shrink: 0;
+  width: 40px; height: 40px; border-radius: 12px;
+  background: var(--avatar-bg); color: var(--muted);
+}
+.wa-device-icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.wa-device-icon.on { color: var(--accent-text); }
+.wa-device-icon.wait { color: var(--amber); }
+.wa-device-meta { flex: 1; min-width: 0; }
+.wa-device-title { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-weight: 600; font-size: 14px; color: var(--heading); }
+.wa-device-num { font-weight: 400; color: var(--muted); font-size: 13px; }
+.wa-device-sub { margin-top: 2px; font-size: 13px; color: var(--muted); }
+.wa-device-sub b { color: var(--amber); font-weight: 600; }
+.wa-device-actions { flex-shrink: 0; }
+.wa-text-err { color: var(--red); }
+.wa-status { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); white-space: nowrap; }
+.wa-status-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.wa-status.on { color: var(--accent-text); border-color: var(--ok-line); }
+.wa-status.wait { color: var(--amber); border-color: var(--warn-line); }
+.wa-status.off { color: var(--muted); }
+.wa-qr { display: flex; gap: 20px; align-items: center; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.wa-qr-svg { width: 140px; height: 140px; flex-shrink: 0; border-radius: 8px; border: 1px solid var(--line); }
+.wa-qr-steps { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.8; color: var(--text); }
+
+/* Editor */
+.wa-template-bar { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+.wa-editor { border: 1px solid var(--line); border-radius: 12px; background: var(--bg); overflow: hidden; }
+.wa-editor:focus-within { border-color: var(--lime); }
+.wa-toolbar { display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.wa-tool {
+  width: 32px; height: 30px;
+  background: transparent; border: 0; border-radius: 6px;
+  color: var(--text); font: 14px Inter, sans-serif; cursor: pointer;
+}
+.wa-tool.mono { font: 12px ui-monospace, Consolas, monospace; }
+.wa-tool:hover { background: var(--hover-strong); color: var(--heading); }
+.wa-counter { margin-left: auto; padding-right: 6px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.wa-editor textarea {
+  display: block; width: 100%; min-height: 190px; box-sizing: border-box;
+  resize: vertical; border: 0; outline: none; background: transparent;
+  color: var(--heading); font: 14px/1.6 Inter, sans-serif; padding: 12px 14px;
+}
+.wa-tokens { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--line); }
+.wa-tokens-label { font-size: 12px; color: var(--muted); margin-right: 2px; }
+.wa-token {
+  font: 500 12px Inter, sans-serif; color: var(--text);
+  background: var(--card); border: 1px solid var(--line);
+  border-radius: 999px; padding: 4px 10px; cursor: pointer;
+}
+.wa-token::before { content: "+ "; color: var(--accent-text); }
+.wa-token:hover { border-color: var(--accent-text); color: var(--heading); }
+
+#wa-lampiran { margin-top: 12px; }
+.wa-lampiran-drop {
+  position: relative; display: flex; align-items: center; gap: 10px;
+  padding: 11px 14px; border: 1px dashed var(--line-light); border-radius: 12px;
+  color: var(--muted); font-size: 13px; cursor: pointer;
+}
+.wa-lampiran-drop:hover, .wa-lampiran-drop:focus-within { border-color: var(--accent-text); color: var(--text); }
+.wa-lampiran-drop b { color: var(--heading); font-weight: 600; }
+.wa-lampiran-drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.wa-lampiran-drop svg { width: 18px; height: 18px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.wa-lampiran-error { margin-top: 8px; font-size: 13px; color: var(--red); }
+.wa-lampiran-item { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.wa-lampiran-meta { flex: 1; min-width: 0; }
+.wa-lampiran-meta .cell-primary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wa-lampiran-thumb { width: 44px; height: 44px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+.wa-lampiran-doc {
+  display: inline-grid; place-items: center; flex-shrink: 0;
+  width: 36px; height: 44px; border-radius: 6px;
+  background: var(--err-bg); color: var(--red); border: 1px solid var(--err-line);
+  font: 700 10px Inter, sans-serif;
+}
+.wa-card-foot { display: flex; align-items: center; gap: 8px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.wa-foot-spacer { flex: 1; }
+
+/* Preview */
+.wa-preview-card { position: sticky; top: 88px; }
+.wa-phone { border: 1px solid var(--line); border-radius: 16px; overflow: hidden; background: var(--bg); }
+.wa-phone-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: var(--card); border-bottom: 1px solid var(--line); }
+.wa-avatar {
+  display: inline-grid; place-items: center; flex-shrink: 0;
+  width: 32px; height: 32px; border-radius: 50%;
+  background: var(--avatar-bg); color: var(--accent-text); font-weight: 700; font-size: 13px;
+}
+.wa-phone-name { font-weight: 600; font-size: 14px; color: var(--heading); }
+.wa-phone-sub { font-size: 12px; color: var(--muted); font-family: ui-monospace, Consolas, monospace; }
+.wa-phone-body {
+  min-height: 300px; max-height: 480px; overflow: auto;
+  padding: 18px 14px; display: flex; flex-direction: column; align-items: flex-end;
+}
+.wa-bubble {
+  max-width: 88%; background: var(--ok-bg); border: 1px solid var(--ok-line); color: var(--heading);
+  border-radius: 12px 4px 12px 12px; padding: 6px 8px 4px;
+  font-size: 14px; line-height: 1.5; overflow-wrap: anywhere;
+}
+.wa-bubble-text { padding: 2px 4px; }
+.wa-bubble-text code { font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+.wa-bubble-text a { color: var(--blue); }
+.wa-bubble-img { display: block; width: 100%; max-height: 240px; object-fit: cover; border-radius: 8px; margin-bottom: 4px; }
+.wa-bubble-doc { display: flex; align-items: center; gap: 10px; padding: 6px; margin-bottom: 4px; border-radius: 8px; background: var(--hover-strong); font-size: 13px; }
+.wa-bubble-doc .wa-lampiran-doc { width: 28px; height: 34px; }
+.wa-bubble-meta { text-align: right; font-size: 11px; color: var(--muted); padding: 0 2px; }
+.wa-ticks { color: var(--blue); letter-spacing: -3px; margin-left: 2px; }
+.wa-empty-bubble { margin: auto; text-align: center; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.wa-preview-warn { margin-top: 12px; }
+
+/* Target */
+.wa-target-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.wa-range { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.wa-range input { flex: 1; min-width: 0; width: 100%; }
+.wa-btn-wrap { display: inline-flex; }
+
+@media (max-width: 1100px) {
+  .wa-grid { grid-template-columns: 1fr; }
+  .wa-preview-card { position: static; }
+}
+@media (max-width: 640px) {
+  .wa-template-bar { grid-template-columns: 1fr; }
+  .wa-device { flex-wrap: wrap; }
+  .wa-device-icon { display: none; }
+  .wa-qr { flex-direction: column; align-items: flex-start; }
+}
+
+/* Jadwal: channel email / WA */
+.jadwal-channel { display: flex; gap: 8px; flex-wrap: wrap; }
+.field-group[hidden] { display: none; }
+.jadwal-channel-tag {
+  display: inline-block;
+  font-size: 10px; font-weight: 700; letter-spacing: 0.5px;
+  padding: 1px 6px; margin-right: 4px;
+  border-radius: 4px; border: 1px solid var(--info-line); color: var(--blue);
+}
+.jadwal-channel-tag.wa { border-color: var(--ok-line); color: var(--accent-text); }

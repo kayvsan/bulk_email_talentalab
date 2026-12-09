@@ -8,12 +8,20 @@ from datetime import date, datetime
 from html import escape
 from urllib.parse import urlparse
 
-from flask import Flask, Response, make_response, redirect, render_template, request
+from flask import Flask, Response, abort, make_response, redirect, render_template, request, send_file
 
 from .. import api_client, config, content, csv_import, excel, pengaturan, pustaka, scheduler, wilayah
 from ..themes import LABEL_WARNA, TEMA, WARNA_CUSTOM, palet
 from ..email_builder import ConfigError, reload_templates, render_html
 from .runner import Runner, tail_log
+from ..wa import antrean as antrean_wa
+from ..wa import lampiran as lampiran_wa
+from ..wa import nomor as nomor_wa
+from ..wa import pesan as pesan_wa
+from ..wa import status_wa, template_wa
+from ..wa.mock import qr_svg
+from ..wa.runner_wa import RunnerWA
+from ..wa.runner_wa import tail_log as tail_log_wa
 
 
 NAMA_BULAN = ("Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli",
@@ -31,6 +39,8 @@ def create_app() -> Flask:
     app.config["TEMPLATES_AUTO_RELOAD"] = True
     runner = Runner()
     app.extensions["runner"] = runner
+    runner_wa = RunnerWA()
+    app.extensions["runner_wa"] = runner_wa
 
     @app.before_request
     def keamanan_dashboard():
@@ -207,6 +217,10 @@ def create_app() -> Flask:
             jeda_min_default=max(5, config.JEDA_MIN),
             jeda_max_default=max(5, config.JEDA_MAX),
             daftar_template=pustaka.daftar(),
+            daftar_wa_template=template_wa.daftar(),
+            wa_maks_per_hari=config.WA_MAKS_PER_HARI,
+            wa_jeda_min=max(5, config.WA_JEDA_MIN),
+            wa_jeda_max=max(5, config.WA_JEDA_MAX),
         )
 
     @app.get("/partials/jadwal")
@@ -235,16 +249,22 @@ def create_app() -> Flask:
                 "hari_teks": scheduler.format_hari(it.get("hari") or []),
                 "berikutnya_teks": berikutnya_teks,
                 "durasi_menit": durasi_menit,
-                "template_nama": pustaka.nama_template(it.get("template", "")),
+                "channel": scheduler.channel_jadwal(it),
+                "template_nama": (template_wa.nama_template(it.get("wa_template", ""))
+                                  if scheduler.channel_jadwal(it) == "wa"
+                                  else pustaka.nama_template(it.get("template", ""))),
             })
 
         return render_template(
             "partials/jadwal_tabel.html",
             rows=rows,
             beban=scheduler.beban_per_hari(items),
+            beban_wa=scheduler.beban_per_hari(items, "wa"),
             maks_per_hari=config.MAKS_PER_HARI,
+            wa_maks_per_hari=config.WA_MAKS_PER_HARI,
             data_source=config.DATA_SOURCE,
             jadwal_berjalan=runner.jadwal if runner.berjalan() else None,
+            jadwal_wa_berjalan=runner_wa.jadwal if runner_wa.berjalan() else None,
             error=error,
         )
 
@@ -264,9 +284,15 @@ def create_app() -> Flask:
             "kota": request.form.get("kota", ""),
             "sumber": request.form.get("sumber", ""),
             "template": request.form.get("template", ""),
+            "channel": request.form.get("channel", "email"),
+            "wa_template": request.form.get("wa_template", ""),
         }
         try:
-            pustaka.pastikan_ada(data["template"].strip())
+            if data["channel"] == "wa":
+                template_wa.pastikan_ada(data["wa_template"].strip())
+                data["template"] = ""
+            else:
+                pustaka.pastikan_ada(data["template"].strip())
             saved = scheduler.simpan_jadwal(data)
         except ConfigError as e:
             return pesan(str(e), ok=False)
@@ -707,6 +733,214 @@ def create_app() -> Flask:
     def stop():
         ok, teks = runner.hentikan()
         return pesan(teks, ok)
+
+    # ================= BLAST WHATSAPP =================
+
+    def filter_wa():
+        return {k: request.values.get(k, "") for k in ("provinsi", "kota", "sumber")}
+
+    def gateway_wa():
+        """(gateway, error) — error berisi pesan jika WA_GATEWAY salah/belum dipasang."""
+        try:
+            return runner_wa.gateway(), None
+        except ConfigError as e:
+            return None, str(e)
+
+    def angka(nama):
+        nilai = (request.values.get(nama) or "").strip()
+        return int(nilai) if nilai.isdigit() else None
+
+    @app.get("/wa")
+    def wa_page():
+        prov, kota, sumber = opsi_filter_api()
+        tid = request.args.get("template", "")
+        tpl = {"id": "", "nama": "", "teks": "", "lampiran": ""}
+        if tid:
+            try:
+                tpl = template_wa.muat(tid)
+            except ConfigError:
+                return redirect("/wa")
+        gw, gw_error = gateway_wa()
+        return page(
+            "wa.html", "wa",
+            opsi_provinsi=prov, opsi_kota=kota, opsi_sumber=sumber,
+            daftar_template=template_wa.daftar(),
+            wa_tpl=tpl,
+            lampiran=lampiran_wa.info(tpl["lampiran"]),
+            token=pesan_wa.TOKEN,
+            maks_karakter=pesan_wa.MAKS_KARAKTER,
+            simulasi=gw is None or not gw.nyata,
+            gw_error=gw_error,
+            jeda_min=config.WA_JEDA_MIN,
+            jeda_max=config.WA_JEDA_MAX,
+            maks_lampiran=config.WA_LAMPIRAN_MAKS_MB,
+            info={"simpan": "Template WA disimpan.", "hapus": "Template WA dihapus."}.get(request.args.get("info", "")),
+        )
+
+    @app.get("/partials/wa/perangkat")
+    def partial_wa_perangkat():
+        gw, error = gateway_wa()
+        st = gw.status() if gw else {}
+        qr = gw.qr() if gw else None
+        return render_template(
+            "partials/wa_perangkat.html", st=st, error=error, gw=gw,
+            qr=qr_svg(qr) if qr else None,
+            nomor_tampil=nomor_wa.tampil(st.get("nomor") or ""),
+        )
+
+    @app.post("/wa/hubungkan")
+    def wa_hubungkan():
+        gw, error = gateway_wa()
+        if error:
+            return pesan(error, ok=False)
+        gw.hubungkan()
+        return pesan("Pindai kode QR dari aplikasi WhatsApp di ponsel.", ok=True)
+
+    @app.post("/wa/putuskan")
+    def wa_putuskan():
+        if runner_wa.berjalan():
+            return pesan("Hentikan blast WA dulu sebelum memutuskan perangkat.", ok=False)
+        gw, error = gateway_wa()
+        if error:
+            return pesan(error, ok=False)
+        gw.putuskan()
+        return pesan("Perangkat WhatsApp diputuskan.", ok=True)
+
+    @app.get("/partials/wa/preview")
+    def partial_wa_preview():
+        teks = request.values.get("teks", "")
+        data, _ = antrean_wa.dari_sumber(**filter_wa())
+        contoh = (data["antrean"] or data["sudah"] or [None])[0] or {
+            "nama": "Budi", "nama_ssb": "SSB Contoh", "kota": "Kota Batu", "provinsi": "Jawa Timur",
+            "nomor": "6281234567890"}
+        isi = pesan_wa.render(teks, contoh)
+        return render_template(
+            "partials/wa_preview.html",
+            html=pesan_wa.format_html(isi),
+            kosong=not teks.strip(),
+            contoh=contoh,
+            nomor_tampil=nomor_wa.tampil(contoh.get("nomor", "")),
+            lampiran=lampiran_wa.info(request.values.get("lampiran", "")),
+            asing=pesan_wa.token_tak_dikenal(teks),
+            jam=f"{datetime.now():%H:%M}",
+        )
+
+    @app.get("/partials/wa/panel")
+    def partial_wa_panel():
+        data, error = antrean_wa.dari_sumber(**filter_wa())
+        gw, gw_error = gateway_wa()
+        riwayat = status_wa.muat()
+        bisa_nyata, alasan_nyata = runner_wa.bisa_kirim_nyata()
+        return render_template(
+            "partials/wa_panel.html",
+            d=data, error=error or gw_error,
+            jalan=runner_wa.berjalan(), mode=runner_wa.mode, mulai=runner_wa.mulai,
+            progres=runner_wa.progres, stop_diminta=runner_wa.stop_diminta,
+            hari_ini=status_wa.terkirim_hari_ini(riwayat), maks=config.WA_MAKS_PER_HARI,
+            simulasi_n=sum(1 for v in riwayat.values() if v.get("status") == "simulasi"),
+            bisa_nyata=bisa_nyata, alasan_nyata=alasan_nyata,
+        )
+
+    @app.get("/partials/wa/antrean")
+    def partial_wa_antrean():
+        tab = request.args.get("tab", "antrean")
+        if tab not in ("antrean", "tidak_valid", "sudah"):
+            tab = "antrean"
+        data, error = antrean_wa.dari_sumber(**filter_wa())
+        rows = data[tab]
+        batas = 20
+        return render_template(
+            "partials/wa_antrean.html", rows=rows[:batas], total=len(rows), tab=tab, error=error,
+            tampil=nomor_wa.tampil,
+        )
+
+    @app.get("/partials/wa/log")
+    def partial_wa_log():
+        return render_template("partials/wa_log.html", lines=tail_log_wa())
+
+    @app.post("/wa/kirim")
+    def wa_kirim():
+        mode = request.args.get("mode", "dry")
+        ok, teks = runner_wa.mulai_kirim(
+            mode,
+            teks=request.form.get("teks", ""),
+            lampiran=request.form.get("lampiran", ""),
+            batas=angka("batas"), jeda_min=angka("jeda_min"), jeda_max=angka("jeda_max"),
+            template=request.form.get("template", ""),
+            **filter_wa(),
+        )
+        return pesan(teks, ok)
+
+    @app.post("/wa/stop")
+    def wa_stop():
+        ok, teks = runner_wa.hentikan()
+        return pesan(teks, ok)
+
+    @app.post("/wa/riwayat-simulasi/hapus")
+    def wa_hapus_simulasi():
+        if runner_wa.berjalan():
+            return pesan("Tunggu blast WA selesai dulu.", ok=False)
+        n = status_wa.hapus_simulasi()
+        return pesan(f"{n} riwayat simulasi dihapus; nomor kembali ke antrean.", ok=True)
+
+    @app.post("/wa/template")
+    def wa_simpan_template():
+        tid = "" if request.form.get("baru") == "1" else request.form.get("template", "")
+        try:
+            tid = template_wa.simpan(tid, request.form.get("nama_template", ""), request.form.get("teks", ""),
+                                     request.form.get("lampiran", ""))
+        except ConfigError as e:
+            return pesan(str(e), ok=False)
+        resp = pesan("Template WA disimpan.", ok=True)
+        resp.headers["HX-Location"] = json.dumps({"path": f"/wa?template={tid}&info=simpan", "target": ".content",
+                                                  "select": ".content", "swap": "outerHTML"})
+        return resp
+
+    @app.post("/wa/template/<tid>/hapus")
+    def wa_hapus_template(tid):
+        try:
+            template_wa.hapus(tid)
+        except ConfigError as e:
+            return pesan(str(e), ok=False)
+        resp = pesan("Template WA dihapus.", ok=True)
+        resp.headers["HX-Location"] = json.dumps({"path": "/wa?info=hapus", "target": ".content",
+                                                  "select": ".content", "swap": "outerHTML"})
+        return resp
+
+    def render_lampiran(nama="", error=None):
+        resp = make_response(render_template(
+            "partials/wa_lampiran.html", lampiran=lampiran_wa.info(nama), error=error,
+            maks_lampiran=config.WA_LAMPIRAN_MAKS_MB))
+        resp.headers["HX-Trigger"] = "wa-lampiran"
+        return resp
+
+    @app.post("/wa/lampiran")
+    def wa_unggah_lampiran():
+        batas = config.WA_LAMPIRAN_MAKS_MB * 1024 * 1024 + 64 * 1024
+        if (request.content_length or 0) > batas:
+            return render_lampiran(error=f"Lampiran maksimal {config.WA_LAMPIRAN_MAKS_MB} MB.")
+        f = request.files.get("file")
+        if not f or not f.filename:
+            return render_lampiran(error="Pilih file terlebih dahulu.")
+        try:
+            nama = lampiran_wa.simpan(f)
+        except ConfigError as e:
+            return render_lampiran(error=str(e))
+        return render_lampiran(nama)
+
+    @app.get("/partials/wa/lampiran")
+    def partial_wa_lampiran():
+        return render_lampiran(request.args.get("lampiran", ""))
+
+    @app.get("/wa/lampiran/<nama>")
+    def wa_lihat_lampiran(nama):
+        try:
+            p = lampiran_wa.path(nama)
+        except ConfigError:
+            abort(404)
+        if not p.exists():
+            abort(404)
+        return send_file(p, max_age=3600)
 
     @app.get("/pengaturan")
     def pengaturan_page():

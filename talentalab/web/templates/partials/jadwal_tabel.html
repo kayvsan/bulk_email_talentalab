@@ -19,6 +19,22 @@
   </div>
 {% endif %}
 
+{% if beban_wa.melebihi %}
+  <div class="alert-box alert-warn" style="margin-bottom: 14px;">
+    <div class="alert-content">
+      <b>Total Jadwal WA Melebihi Batas Harian ({{ wa_maks_per_hari }}/hari)</b>
+      <div>Hari yang melebihi batas: <b>{{ beban_wa.melebihi | join(', ') }}</b>. Blast WA dibatasi kuota <code>WA_MAKS_PER_HARI={{ wa_maks_per_hari }}</code>.</div>
+    </div>
+  </div>
+{% endif %}
+
+{% if jadwal_wa_berjalan %}
+  <div class="jadwal-running-pill">
+    <span class="engine-dot-pulse"></span>
+    <span>Sedang menjalankan jadwal WA: <b>{{ jadwal_wa_berjalan }}</b></span>
+  </div>
+{% endif %}
+
 {% if jadwal_berjalan %}
   <div class="jadwal-running-pill">
     <span class="engine-dot-pulse"></span>
@@ -46,7 +62,8 @@
       <tbody>
         {% for j in rows %}
           <tr class="{{ 'jadwal-row-off' if not j.aktif }}">
-            <td><b class="contact-name">{{ j.nama }}</b><div class="cell-sub">{{ j.template_nama }}</div></td>
+            <td><b class="contact-name">{{ j.nama }}</b>
+              <div class="cell-sub"><span class="jadwal-channel-tag {{ j.channel }}">{{ 'WA' if j.channel == 'wa' else 'Email' }}</span> {{ j.template_nama }}</div></td>
             <td>
               <button type="button"
                       class="btn-mini {{ 'jadwal-toggle-on' if j.aktif else 'jadwal-toggle-off' }}"

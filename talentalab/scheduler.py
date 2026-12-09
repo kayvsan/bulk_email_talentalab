@@ -19,6 +19,7 @@ from . import config
 from .config import ConfigError
 
 NAMA_HARI = ("Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min")
+CHANNEL = ("email", "wa")
 _JAM_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 _LOCK = threading.Lock()
 
@@ -50,6 +51,15 @@ def _tulis_tanpa_lock(items: list[dict[str, Any]], p: Path):
     except Exception as e:
         tmp.unlink(missing_ok=True)
         raise ConfigError(f"Gagal menyimpan file jadwal: {e}") from e
+
+
+def maks_per_hari(channel: str = "email") -> int:
+    return config.WA_MAKS_PER_HARI if channel == "wa" else config.MAKS_PER_HARI
+
+
+def channel_jadwal(it: dict[str, Any]) -> str:
+    """Jadwal lama tanpa field channel dianggap email."""
+    return "wa" if it.get("channel") == "wa" else "email"
 
 
 def muat(path: Path | None = None) -> list[dict[str, Any]]:
@@ -90,12 +100,17 @@ def validasi_jadwal(data: dict[str, Any]) -> dict[str, Any]:
         raise ConfigError("Pilih minimal satu hari pengiriman.")
     hari = sorted(hari_set)
 
+    channel = str(data.get("channel") or "email").strip().lower()
+    if channel not in CHANNEL:
+        raise ConfigError("Channel jadwal harus email atau wa.")
+    maks = maks_per_hari(channel)
+
     try:
         jumlah = int(data.get("jumlah"))
     except (TypeError, ValueError) as e:
         raise ConfigError("Jumlah per hari harus berupa bilangan bulat.") from e
-    if not (1 <= jumlah <= config.MAKS_PER_HARI):
-        raise ConfigError(f"Jumlah per hari harus antara 1 sampai {config.MAKS_PER_HARI}.")
+    if not (1 <= jumlah <= maks):
+        raise ConfigError(f"Jumlah per hari harus antara 1 sampai {maks}.")
 
     try:
         jeda_min = int(data.get("jeda_min"))
@@ -113,6 +128,9 @@ def validasi_jadwal(data: dict[str, Any]) -> dict[str, Any]:
             raise ConfigError(f"{lbl} maksimal 100 karakter.")
 
     template = str(data.get("template") or "").strip()
+    wa_template = str(data.get("wa_template") or "").strip()
+    if channel == "wa" and not wa_template:
+        raise ConfigError("Pilih template WA untuk jadwal WhatsApp.")
 
     aktif_val = data.get("aktif", True)
     if isinstance(aktif_val, str):
@@ -132,6 +150,8 @@ def validasi_jadwal(data: dict[str, Any]) -> dict[str, Any]:
         "kota": kota,
         "sumber": sumber,
         "template": template,
+        "channel": channel,
+        "wa_template": wa_template if channel == "wa" else "",
     }
 
 
@@ -228,11 +248,12 @@ def jalan_berikutnya(jadwal: dict[str, Any], sekarang: datetime | None = None) -
     return None
 
 
-def beban_per_hari(items: list[dict[str, Any]]) -> dict[str, Any]:
-    """Hitung total jumlah email jadwal aktif per hari untuk peringatan batas MAKS_PER_HARI."""
+def beban_per_hari(items: list[dict[str, Any]], channel: str = "email") -> dict[str, Any]:
+    """Hitung total jumlah kiriman jadwal aktif per hari (per channel) untuk peringatan batas harian."""
+    batas = maks_per_hari(channel)
     total_hari = [0] * 7
     for it in items:
-        if not it.get("aktif"):
+        if not it.get("aktif") or channel_jadwal(it) != channel:
             continue
         jml = int(it.get("jumlah") or 0)
         for d in it.get("hari") or []:
@@ -241,7 +262,7 @@ def beban_per_hari(items: list[dict[str, Any]]) -> dict[str, Any]:
     melebihi = [
         f"{NAMA_HARI[d]} ({total_hari[d]})"
         for d in range(7)
-        if total_hari[d] > config.MAKS_PER_HARI
+        if total_hari[d] > batas
     ]
     return {
         "maks": max(total_hari) if total_hari else 0,
@@ -249,7 +270,7 @@ def beban_per_hari(items: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def cek(sekarang: datetime, runner, path: Path | None = None) -> list[str]:
+def cek(sekarang: datetime, runner, path: Path | None = None, runner_wa=None) -> list[str]:
     """Periksa semua jadwal pada waktu `sekarang` dan jalankan yang siap lewat `runner`.
 
     Mengembalikan daftar pesan aktivitas untuk ditulis ke log.
@@ -289,21 +310,16 @@ def cek(sekarang: datetime, runner, path: Path | None = None) -> list[str]:
                 pesan_log.append(f'[JADWAL] "{it["nama"]}" dilewati (terlambat > {config.JADWAL_TELAT_MAKS_MENIT} menit).')
                 continue
 
-            if runner.berjalan():
+            if channel_jadwal(it) == "wa":
+                if runner_wa is None or runner_wa.berjalan():
+                    continue  # tanpa runner WA (mis. CLI) atau sedang jalan: tunggu putaran berikutnya
+                ok, teks = _mulai_jadwal_wa(it, runner_wa)
+            elif runner.berjalan():
                 # Tunggu putaran berikutnya sampai pengiriman aktif selesai
                 continue
+            else:
+                ok, teks = _mulai_jadwal_email(it, runner)
 
-            ok, teks = runner.mulai_kirim(
-                "real",
-                provinsi=it.get("provinsi", ""),
-                kota=it.get("kota", ""),
-                sumber=it.get("sumber", ""),
-                batas=int(it.get("jumlah", 1)),
-                jeda_min=int(it.get("jeda_min", config.JEDA_MIN)),
-                jeda_max=int(it.get("jeda_max", config.JEDA_MAX)),
-                label=it.get("nama", ""),
-                template=it.get("template", ""),
-            )
             it["terakhir_jalan"] = hari_ini
             if ok:
                 it["hasil_terakhir"] = f"Dimulai {sekarang:%H:%M:%S}"
@@ -319,6 +335,46 @@ def cek(sekarang: datetime, runner, path: Path | None = None) -> list[str]:
     return pesan_log
 
 
+def _mulai_jadwal_email(it: dict[str, Any], runner):
+    return runner.mulai_kirim(
+        "real",
+        provinsi=it.get("provinsi", ""),
+        kota=it.get("kota", ""),
+        sumber=it.get("sumber", ""),
+        batas=int(it.get("jumlah", 1)),
+        jeda_min=int(it.get("jeda_min", config.JEDA_MIN)),
+        jeda_max=int(it.get("jeda_max", config.JEDA_MAX)),
+        label=it.get("nama", ""),
+        template=it.get("template", ""),
+    )
+
+
+def _mulai_jadwal_wa(it: dict[str, Any], runner_wa):
+    """Jadwal WA mengirim sungguhan jika gateway siap; selama gateway simulasi, jalan sebagai simulasi."""
+    from .wa import template_wa
+    try:
+        tpl = template_wa.muat(it.get("wa_template", ""))
+    except ConfigError as e:
+        return False, str(e)
+    try:
+        gw_nyata = runner_wa.gateway().nyata
+    except ConfigError as e:
+        return False, str(e)
+    return runner_wa.mulai_kirim(
+        "real" if gw_nyata else "dry",
+        teks=tpl["teks"],
+        lampiran=tpl["lampiran"],
+        provinsi=it.get("provinsi", ""),
+        kota=it.get("kota", ""),
+        sumber=it.get("sumber", ""),
+        batas=int(it.get("jumlah", 1)),
+        jeda_min=int(it.get("jeda_min", config.WA_JEDA_MIN)),
+        jeda_max=int(it.get("jeda_max", config.WA_JEDA_MAX)),
+        label=it.get("nama", ""),
+        template=it.get("wa_template", ""),
+    )
+
+
 def _tulis_log(pesan_list: list[str]):
     if not pesan_list:
         return
@@ -332,12 +388,12 @@ def _tulis_log(pesan_list: list[str]):
         pass
 
 
-def mulai_thread(runner, interval: int = 30, path: Path | None = None) -> threading.Thread:
+def mulai_thread(runner, interval: int = 30, path: Path | None = None, runner_wa=None) -> threading.Thread:
     """Jalankan thread daemon scheduler yang memeriksa jadwal setiap `interval` detik."""
     def _loop():
         while True:
             try:
-                logs = cek(datetime.now(), runner, path=path)
+                logs = cek(datetime.now(), runner, path=path, runner_wa=runner_wa)
                 _tulis_log(logs)
             except Exception as e:
                 _tulis_log([f"[JADWAL ERROR] {e}"])

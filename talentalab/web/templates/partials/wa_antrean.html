@@ -1,0 +1,42 @@
+{% if error %}
+  <div class="alert-box alert-error"><div class="alert-content"><b>Gagal Memuat Data</b><div>{{ error }}</div></div></div>
+{% endif %}
+{% if rows %}
+  <div class="tablewrap ops-table">
+    <table>
+      <thead>
+        <tr>
+          <th>SSB / Nama</th>
+          <th>No. WA</th>
+          {% if tab == 'sudah' %}<th>Status</th><th>Waktu</th>{% else %}<th>Kota</th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+      {% for r in rows %}
+        <tr>
+          <td>
+            <div class="cell-primary">{{ r.nama_ssb or r.nama or '—' }}</div>
+            {% if r.nama and r.nama_ssb %}<div class="cell-sub">{{ r.nama }}</div>{% endif %}
+          </td>
+          {% if tab == 'tidak_valid' %}
+            <td class="mono">{{ r.wa or '—' }} <span class="cell-sub">{{ 'kosong' if not r.wa else 'format salah' }}</span></td>
+          {% else %}
+            <td class="mono">{{ tampil(r.nomor) }}</td>
+          {% endif %}
+          {% if tab == 'sudah' %}
+            {% set st = r.riwayat.status %}
+            <td><span class="tag {{ {'terkirim': 'terkirim', 'gagal': 'gagal', 'simulasi': 'simulasi'}[st] }}"
+                      {% if r.riwayat.ket %}title="{{ r.riwayat.ket }}"{% endif %}>{{ st }}</span></td>
+            <td class="mono">{{ r.riwayat.waktu }}</td>
+          {% else %}
+            <td>{{ r.kota or '—' }}</td>
+          {% endif %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="ops-table-note">Menampilkan {{ rows | length }} dari {{ total }}.{% if tab == 'tidak_valid' %} Perbaiki nomornya di <a href="{{ url_for('penerima') }}">Penerima</a>.{% endif %}</p>
+{% elif not error %}
+  <div class="empty">{{ {'antrean': 'Antrean WA kosong.', 'tidak_valid': 'Semua nomor valid.', 'sudah': 'Belum ada riwayat kirim WA.'}[tab] }}</div>
+{% endif %}

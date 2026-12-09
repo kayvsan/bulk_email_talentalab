@@ -8,7 +8,7 @@
   <div class="konten-head">
     <div>
       <h2>Jadwal Pengiriman Otomatis</h2>
-      <p>Atur jam mulai, hari, batas jumlah per hari, jeda antar email, dan filter penerima.</p>
+      <p>Atur channel (email/WhatsApp), jam mulai, hari, batas jumlah per hari, jeda, dan filter penerima.</p>
     </div>
     <button type="button" class="btn-engine btn-primary" onclick="bukaModalJadwal(null)">
       <span>+ Tambah Jadwal</span>
@@ -17,7 +17,8 @@
 
   <div class="jadwal-info-banner">
     <b>Info:</b> Jadwal berjalan selama <code>python dashboard.py</code> hidup; tab browser boleh ditutup.
-    Jadwal selalu mengirim email <b>sungguhan</b> — uji filter terlebih dahulu dengan <b>Dry-run</b> di halaman Operasional.
+    Jadwal email selalu mengirim <b>sungguhan</b> — uji filter terlebih dahulu dengan <b>Dry-run</b> di halaman Operasional.
+    Jadwal WhatsApp berjalan sebagai <b>simulasi</b> selama gateway WA belum terpasang.
     {% if data_source != 'api' %}
       <br><span class="jadwal-warn-inline">Mode saat ini bukan API (<code>{{ data_source }}</code>): filter provinsi/kota/sumber akan diabaikan.</span>
     {% endif %}
@@ -56,12 +57,31 @@
           </label>
         </div>
 
-        <label class="field-group">
+        <div class="field-group">
+          <span>Channel *</span>
+          <div class="jadwal-channel">
+            <label class="check-pill"><input type="radio" name="channel" value="email" checked onchange="ubahChannelJadwal()"><span>Email</span></label>
+            <label class="check-pill"><input type="radio" name="channel" value="wa" onchange="ubahChannelJadwal()"><span>WhatsApp</span></label>
+          </div>
+        </div>
+
+        <label class="field-group" id="jadwal-template-email" data-maks="{{ maks_per_hari }}" data-jeda-min="{{ jeda_min_default }}" data-jeda-max="{{ jeda_max_default }}">
           <span>Template Email *</span>
           <select name="template" id="jadwal-template">
             <option value="">Utama</option>
             {% for t in daftar_template %}
               <option value="{{ t.id }}">{{ t.nama }}</option>
+            {% endfor %}
+          </select>
+        </label>
+
+        <label class="field-group" id="jadwal-template-wa" hidden data-maks="{{ wa_maks_per_hari }}" data-jeda-min="{{ wa_jeda_min }}" data-jeda-max="{{ wa_jeda_max }}">
+          <span>Template WA *</span>
+          <select name="wa_template" id="jadwal-wa-template">
+            {% for t in daftar_wa_template %}
+              <option value="{{ t.id }}">{{ t.nama }}</option>
+            {% else %}
+              <option value="">Belum ada template WA — buat di halaman Blast WA</option>
             {% endfor %}
           </select>
         </label>
@@ -86,7 +106,7 @@
 
         <div class="jadwal-num-grid">
           <label class="field-group">
-            <span>Jumlah per Hari (1–{{ maks_per_hari }}) *</span>
+            <span>Jumlah per Hari (1–<span id="jadwal-jumlah-maks">{{ maks_per_hari }}</span>) *</span>
             <input type="number" name="jumlah" id="jadwal-jumlah" min="1" max="{{ maks_per_hari }}" value="50"
                    oninput="updateEstimasiJadwal()" required>
           </label>

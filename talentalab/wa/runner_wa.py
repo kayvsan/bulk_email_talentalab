@@ -1,0 +1,193 @@
+"""Menjalankan blast WA di thread latar dashboard.
+
+Bukan subprocess seperti email: koneksi WhatsApp (neonize) harus tetap hidup di proses
+dashboard, jadi pengiriman memakai gateway yang sama. Log ditulis ke runtime/kirim_wa.log.
+Stop lewat file runtime/STOP_WA; jeda antar pesan bisa diinterupsi.
+"""
+
+import random
+import threading
+import time
+from collections import deque
+from datetime import datetime
+
+from .. import config
+from ..config import ConfigError
+from . import antrean as antrean_wa
+from . import lampiran as lampiran_wa
+from . import pesan as pesan_wa
+from . import status_wa
+from .gateway import GatewayError, get_gateway
+from .nomor import ke_jid
+
+JEDA_SIMULASI = (1, 3)  # detik; simulasi tidak perlu menunggu selama kirim sungguhan
+
+
+class RunnerWA:
+    def __init__(self, gateway_factory=get_gateway, tidur=time.sleep):
+        self._lock = threading.Lock()
+        self._thread = None
+        self._gateway_factory = gateway_factory
+        self._tidur = tidur
+        self.mode = None
+        self.mulai = None
+        self.jadwal = None
+        self.progres = (0, 0)  # (diproses, total)
+
+    @property
+    def stop_diminta(self) -> bool:
+        return config.WA_STOP_FILE.exists()
+
+    def berjalan(self) -> bool:
+        with self._lock:
+            return self._thread is not None and self._thread.is_alive()
+
+    def tunggu(self, timeout: float | None = None):
+        t = self._thread
+        if t:
+            t.join(timeout)
+
+    def gateway(self):
+        return self._gateway_factory()
+
+    def bisa_kirim_nyata(self) -> tuple[bool, str]:
+        try:
+            gw = self.gateway()
+        except ConfigError as e:
+            return False, str(e)
+        if not gw.nyata:
+            return False, "Gateway WA belum terpasang (mode simulasi). Hanya Simulasi yang bisa dijalankan."
+        if not gw.status().get("terhubung"):
+            return False, "WhatsApp belum terhubung. Tautkan perangkat dulu."
+        return True, ""
+
+    def mulai_kirim(self, mode: str, teks: str = "", lampiran: str = "", provinsi: str = "", kota: str = "",
+                    sumber: str = "", batas: int | None = None, jeda_min: int | None = None,
+                    jeda_max: int | None = None, label: str | None = None, template: str = ""):
+        if mode not in ("dry", "real"):
+            return False, "Mode tidak dikenal."
+        if self.berjalan():
+            return False, "Blast WA masih berjalan."
+        teks = (teks or "").replace("\r\n", "\n").strip()
+        if not teks and not lampiran:
+            return False, "Isi pesan masih kosong."
+        if len(teks) > pesan_wa.MAKS_KARAKTER:
+            return False, f"Pesan terlalu panjang (maks {pesan_wa.MAKS_KARAKTER} karakter)."
+        asing = pesan_wa.token_tak_dikenal(teks)
+        if asing:
+            return False, "Variabel tidak dikenal: " + ", ".join("{" + t + "}" for t in asing)
+        info_lampiran = lampiran_wa.info(lampiran)
+        if lampiran and not info_lampiran:
+            return False, "File lampiran tidak ditemukan. Unggah ulang."
+
+        jlo = config.WA_JEDA_MIN if jeda_min is None else int(jeda_min)
+        jhi = config.WA_JEDA_MAX if jeda_max is None else int(jeda_max)
+        if not 5 <= jlo <= jhi <= 3600:
+            return False, "Jeda harus memenuhi 5 ≤ min ≤ maks ≤ 3600 detik."
+
+        if mode == "real":
+            ok, alasan = self.bisa_kirim_nyata()
+            if not ok:
+                return False, alasan
+
+        data, error = antrean_wa.dari_sumber(provinsi=provinsi, kota=kota, sumber=sumber)
+        if error:
+            return False, error
+        daftar = data["antrean"]
+        maks = batas if batas is not None else len(daftar)
+        if mode == "real":
+            maks = min(maks, max(0, config.WA_MAKS_PER_HARI - status_wa.terkirim_hari_ini()))
+            if maks <= 0:
+                return False, f"Kuota WA hari ini habis ({config.WA_MAKS_PER_HARI}/hari)."
+        daftar = daftar[:max(0, int(maks))]
+        if not daftar:
+            return False, "Antrean WA kosong: tidak ada nomor valid yang belum dikirimi."
+
+        judul = f'JADWAL WA "{label}"' if label else ("SIMULASI WA" if mode == "dry" else "KIRIM WA SUNGGUHAN")
+        filt = [f"{k}={v.strip()}" for k, v in (("provinsi", provinsi), ("kota", kota), ("sumber", sumber)) if v and v.strip()]
+        info = f" [{', '.join(filt)}]" if filt else ""
+        if template:
+            from .template_wa import nama_template
+            info += f" · template {nama_template(template)}"
+        if info_lampiran:
+            info += f" · lampiran {info_lampiran['label']}"
+
+        config.RUNTIME_DIR.mkdir(exist_ok=True)
+        config.WA_STOP_FILE.unlink(missing_ok=True)
+        jeda = JEDA_SIMULASI if mode == "dry" else (jlo, jhi)
+        with self._lock:
+            self.mode, self.mulai, self.jadwal = mode, datetime.now(), label
+            self.progres = (0, len(daftar))
+            self._thread = threading.Thread(
+                target=self._jalan, args=(mode, teks, info_lampiran, daftar, jeda, f"{judul}{info}"),
+                name="talentalab-wa", daemon=True)
+            self._thread.start()
+        return True, f"{judul}{info} dimulai ({len(daftar)} nomor)."
+
+    def _log(self, fh, teks: str):
+        fh.write(teks + "\n")
+        fh.flush()
+
+    def _jalan(self, mode, teks, info_lampiran, daftar, jeda, judul):
+        total = len(daftar)
+        ok_n = gagal_n = 0
+        with open(config.WA_LOG_FILE, "a", encoding="utf-8") as fh:
+            self._log(fh, f"\n===== Mulai {judul} {datetime.now():%Y-%m-%d %H:%M:%S} =====")
+            self._log(fh, f"{total} nomor dalam antrean WA" + (" (SIMULASI)" if mode == "dry" else ""))
+            gw = None if mode == "dry" else self.gateway()
+            for i, row in enumerate(daftar, 1):
+                if self.stop_diminta:
+                    self._log(fh, "Dihentikan oleh pengguna.")
+                    break
+                isi = pesan_wa.render(teks, row)
+                tujuan = f"{row['nomor']} ({row.get('nama_ssb') or row.get('nama') or '-'})"
+                ts = f"{datetime.now():%H:%M:%S}"
+                try:
+                    if mode == "dry":
+                        status_wa.tandai(row["nomor"], "simulasi")
+                        self._log(fh, f"[{ts}] ({i}/{total}) [SIMULASI] -> {tujuan}")
+                    else:
+                        if info_lampiran:
+                            gw.kirim_media(ke_jid(row["nomor"]), str(lampiran_wa.path(info_lampiran["nama"])),
+                                           isi, info_lampiran["jenis"])
+                        else:
+                            gw.kirim_teks(ke_jid(row["nomor"]), isi)
+                        status_wa.tandai(row["nomor"], "terkirim")
+                        self._log(fh, f"[{ts}] ({i}/{total}) TERKIRIM -> {tujuan}")
+                    ok_n += 1
+                except (GatewayError, OSError) as e:
+                    gagal_n += 1
+                    status_wa.tandai(row["nomor"], "gagal", str(e))
+                    self._log(fh, f"[{ts}] ({i}/{total}) GAGAL -> {tujuan}: {e}")
+                self.progres = (i, total)
+                if i < total and not self._jeda(random.randint(*jeda)):
+                    self._log(fh, "Dihentikan oleh pengguna.")
+                    break
+            self._log(fh, f"Selesai: {ok_n} berhasil, {gagal_n} gagal.")
+            self._log(fh, f"===== Proses selesai {datetime.now():%Y-%m-%d %H:%M:%S} =====")
+        config.WA_STOP_FILE.unlink(missing_ok=True)
+        self.jadwal = None
+
+    def _jeda(self, detik: float) -> bool:
+        """Tunggu `detik`, berhenti lebih awal kalau stop diminta. False = stop."""
+        akhir = time.monotonic() + detik
+        while time.monotonic() < akhir:
+            if self.stop_diminta:
+                return False
+            self._tidur(min(0.5, max(0.0, akhir - time.monotonic())))
+        return not self.stop_diminta
+
+    def hentikan(self):
+        if not self.berjalan():
+            return False, "Tidak ada blast WA yang berjalan."
+        config.RUNTIME_DIR.mkdir(exist_ok=True)
+        config.WA_STOP_FILE.touch()
+        return True, "Permintaan stop dikirim. Blast WA berhenti setelah pesan yang sedang diproses."
+
+
+def tail_log(n: int = 50) -> list[str]:
+    p = config.WA_LOG_FILE
+    if not p.exists():
+        return []
+    with open(p, encoding="utf-8", errors="replace") as f:
+        return [l if l.endswith("\n") else l + "\n" for l in deque(f, maxlen=n)]

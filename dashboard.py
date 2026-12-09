@@ -18,7 +18,7 @@ if __name__ == "__main__":
             "Isi DASHBOARD_PASSWORD di .env terlebih dahulu untuk melindungi dashboard."
         )
     app = create_app()
-    scheduler.mulai_thread(app.extensions["runner"])
+    scheduler.mulai_thread(app.extensions["runner"], runner_wa=app.extensions["runner_wa"])
     print(f"Dashboard: http://{config.DASHBOARD_HOST}:{config.DASHBOARD_PORT}")
     app.run(host=config.DASHBOARD_HOST, port=config.DASHBOARD_PORT,
             debug=False, threaded=True)

@@ -87,3 +87,16 @@ DASHBOARD_HOST = os.getenv("DASHBOARD_HOST", "127.0.0.1").strip()
 DASHBOARD_PORT = int(os.getenv("DASHBOARD_PORT", "5000"))
 DASHBOARD_USER = os.getenv("DASHBOARD_USER", "admin").strip() or "admin"
 DASHBOARD_PASSWORD = os.getenv("DASHBOARD_PASSWORD", "").strip()
+
+# ---------- Blast WhatsApp ----------
+# Gateway: "mock" (simulasi, belum ada pengiriman nyata) atau nanti "neonize".
+WA_GATEWAY = os.getenv("WA_GATEWAY", "mock").strip().lower()
+WA_JEDA_MIN = int(os.getenv("WA_JEDA_MIN", "20"))          # detik
+WA_JEDA_MAX = int(os.getenv("WA_JEDA_MAX", "60"))          # detik
+WA_MAKS_PER_HARI = int(os.getenv("WA_MAKS_PER_HARI", "100"))
+WA_TEMPLATE_DIR = _path(os.getenv("WA_TEMPLATE_DIR", "data/wa_templates"))
+WA_LAMPIRAN_DIR = _path(os.getenv("WA_LAMPIRAN_DIR", "data/wa_lampiran"))
+WA_LAMPIRAN_MAKS_MB = int(os.getenv("WA_LAMPIRAN_MAKS_MB", "16"))
+WA_LOG_FILE = RUNTIME_DIR / "kirim_wa.log"
+WA_STOP_FILE = RUNTIME_DIR / "STOP_WA"
+WA_STATUS_FILE = RUNTIME_DIR / "wa_status.json"
