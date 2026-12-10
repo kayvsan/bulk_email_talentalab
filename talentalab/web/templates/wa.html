@@ -70,6 +70,16 @@
 
       <div id="wa-lampiran">{% include "partials/wa_lampiran.html" %}</div>
 
+      <div class="wa-uji">
+        <label class="field-group">
+          <span>Kirim uji ke nomor</span>
+          <input type="tel" name="nomor_uji" value="{{ nomor_uji }}" placeholder="08xxxxxxxxxx" inputmode="tel" autocomplete="tel">
+        </label>
+        <button type="button" class="btn-mini" hx-post="/wa/kirim-uji" hx-include="#wa-pesan" hx-target="#pesan"
+                hx-disabled-elt="this">Kirim uji</button>
+        <p class="wa-uji-note">Kirim pesan ini ke satu nomor saja. Tidak masuk antrean, kuota, atau riwayat.</p>
+      </div>
+
       <div class="wa-card-foot">
         {% if wa_tpl.id %}
           <button type="button" class="btn-mini btn-mini-danger" hx-post="/wa/template/{{ wa_tpl.id }}/hapus"

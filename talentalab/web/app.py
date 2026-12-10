@@ -775,6 +775,7 @@ def create_app() -> Flask:
             jeda_min=config.WA_JEDA_MIN,
             jeda_max=config.WA_JEDA_MAX,
             maks_lampiran=config.WA_LAMPIRAN_MAKS_MB,
+            nomor_uji=config.WA_NOMOR_UJI,
             info={"simpan": "Template WA disimpan.", "hapus": "Template WA dihapus."}.get(request.args.get("info", "")),
         )
 
@@ -869,6 +870,15 @@ def create_app() -> Flask:
             batas=angka("batas"), jeda_min=angka("jeda_min"), jeda_max=angka("jeda_max"),
             template=request.form.get("template", ""),
             **filter_wa(),
+        )
+        return pesan(teks, ok)
+
+    @app.post("/wa/kirim-uji")
+    def wa_kirim_uji():
+        ok, teks = runner_wa.kirim_uji(
+            request.form.get("nomor_uji", ""),
+            teks=request.form.get("teks", ""),
+            lampiran=request.form.get("lampiran", ""),
         )
         return pesan(teks, ok)
 

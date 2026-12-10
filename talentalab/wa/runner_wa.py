@@ -18,7 +18,10 @@ from . import lampiran as lampiran_wa
 from . import pesan as pesan_wa
 from . import status_wa
 from .gateway import GatewayError, get_gateway
-from .nomor import ke_jid
+from .nomor import ke_jid, normalisasi, tampil
+
+# Baris contoh untuk kirim uji (sama dengan contoh preview), supaya {token} terlihat terisi.
+CONTOH_UJI = {"nama": "Budi", "nama_ssb": "SSB Contoh", "kota": "Kota Batu", "provinsi": "Jawa Timur", "sumber": ""}
 
 JEDA_SIMULASI = (1, 3)  # detik; simulasi tidak perlu menunggu selama kirim sungguhan
 
@@ -68,17 +71,9 @@ class RunnerWA:
             return False, "Mode tidak dikenal."
         if self.berjalan():
             return False, "Blast WA masih berjalan."
-        teks = (teks or "").replace("\r\n", "\n").strip()
-        if not teks and not lampiran:
-            return False, "Isi pesan masih kosong."
-        if len(teks) > pesan_wa.MAKS_KARAKTER:
-            return False, f"Pesan terlalu panjang (maks {pesan_wa.MAKS_KARAKTER} karakter)."
-        asing = pesan_wa.token_tak_dikenal(teks)
-        if asing:
-            return False, "Variabel tidak dikenal: " + ", ".join("{" + t + "}" for t in asing)
-        info_lampiran = lampiran_wa.info(lampiran)
-        if lampiran and not info_lampiran:
-            return False, "File lampiran tidak ditemukan. Unggah ulang."
+        teks, info_lampiran, error = self._validasi_pesan(teks, lampiran)
+        if error:
+            return False, error
 
         jlo = config.WA_JEDA_MIN if jeda_min is None else int(jeda_min)
         jhi = config.WA_JEDA_MAX if jeda_max is None else int(jeda_max)
@@ -123,6 +118,53 @@ class RunnerWA:
                 name="talentalab-wa", daemon=True)
             self._thread.start()
         return True, f"{judul}{info} dimulai ({len(daftar)} nomor)."
+
+    @staticmethod
+    def _validasi_pesan(teks: str, lampiran: str):
+        """(teks_bersih, info_lampiran, error)."""
+        teks = (teks or "").replace("\r\n", "\n").strip()
+        if not teks and not lampiran:
+            return teks, None, "Isi pesan masih kosong."
+        if len(teks) > pesan_wa.MAKS_KARAKTER:
+            return teks, None, f"Pesan terlalu panjang (maks {pesan_wa.MAKS_KARAKTER} karakter)."
+        asing = pesan_wa.token_tak_dikenal(teks)
+        if asing:
+            return teks, None, "Variabel tidak dikenal: " + ", ".join("{" + t + "}" for t in asing)
+        info_lampiran = lampiran_wa.info(lampiran)
+        if lampiran and not info_lampiran:
+            return teks, None, "File lampiran tidak ditemukan. Unggah ulang."
+        return teks, info_lampiran, None
+
+    def kirim_uji(self, nomor: str, teks: str = "", lampiran: str = ""):
+        """Kirim pesan yang sedang disusun ke satu nomor. Tidak memakai antrean, kuota, atau riwayat status."""
+        tujuan = normalisasi(nomor)
+        if not tujuan:
+            return False, "Nomor uji tidak valid. Pakai format 08xx atau 628xx."
+        teks, info_lampiran, error = self._validasi_pesan(teks, lampiran)
+        if error:
+            return False, error
+        if self.berjalan():
+            return False, "Blast WA sedang berjalan. Tunggu selesai sebelum kirim uji."
+        ok, alasan = self.bisa_kirim_nyata()
+        if not ok:
+            return False, alasan
+        isi = pesan_wa.render(teks, CONTOH_UJI)
+        tampil_nomor = tampil(tujuan)
+        try:
+            gw = self.gateway()
+            if info_lampiran:
+                gw.kirim_media(ke_jid(tujuan), str(lampiran_wa.path(info_lampiran["nama"])), isi, info_lampiran["jenis"])
+            else:
+                gw.kirim_teks(ke_jid(tujuan), isi)
+            hasil, ok = f"TERKIRIM -> {tampil_nomor}", True
+        except (GatewayError, OSError, ConfigError) as e:
+            hasil, ok = f"GAGAL -> {tampil_nomor}: {e}", False
+        config.RUNTIME_DIR.mkdir(exist_ok=True)
+        with open(config.WA_LOG_FILE, "a", encoding="utf-8") as fh:
+            self._log(fh, f"[{datetime.now():%H:%M:%S}] [UJI] {hasil}")
+        if ok:
+            return True, f"Pesan uji terkirim ke {tampil_nomor}. Cek WhatsApp di ponsel tersebut."
+        return False, f"Kirim uji gagal: {hasil.split(': ', 1)[-1]}"
 
     def _log(self, fh, teks: str):
         fh.write(teks + "\n")

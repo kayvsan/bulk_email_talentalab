@@ -54,6 +54,8 @@ class _Lingkungan(unittest.TestCase):
             "WA_STATUS_FILE": d / "wa_status.json",
             "JADWAL_FILE": d / "jadwal.json",
             "WA_GATEWAY": "mock",
+            "WA_MAKS_PER_HARI": 100,  # jangan ikut nilai .env lokal
+            "WA_NOMOR_UJI": "",
             "DATA_SOURCE": "json",
             "DASHBOARD_PASSWORD": "",
         }.items():
@@ -440,3 +442,55 @@ class RunnerNyataTests(_Lingkungan):
         log = config.WA_LOG_FILE.read_text(encoding="utf-8")
         self.assertIn("Selesai: 1 berhasil, 1 gagal.", log)
         self.assertEqual(status_wa.terkirim_hari_ini(), 1)
+
+
+class KirimUjiTests(_Lingkungan):
+    def _gw(self, terdaftar=("6281299998888",)):
+        client = FakeClient(terdaftar=terdaftar)
+        gw = NeonizeGateway(sesi=Path(self.tmp.name) / "sesi.sqlite3", buat_client=lambda: client)
+        gw.hubungkan()
+        gw._on_connected(client, None)
+        self.addCleanup(gw.berhenti)
+        return gw, client
+
+    def test_kirim_uji_tidak_menyentuh_riwayat_dan_kuota(self):
+        gw, client = self._gw()
+        ok, teks = RunnerWA(gateway_factory=lambda: gw).kirim_uji("0812-9999-8888", teks="Halo {nama} dari {nama_ssb}")
+        self.assertTrue(ok, teks)
+        self.assertEqual(client.kiriman, [("teks", ("JID:6281299998888", "Halo Budi dari SSB Contoh"), {})])
+        self.assertEqual(status_wa.muat(), {})
+        self.assertEqual(status_wa.terkirim_hari_ini(), 0)
+        self.assertIn("[UJI] TERKIRIM -> +62 812-9999-888", config.WA_LOG_FILE.read_text(encoding="utf-8"))
+
+    def test_kirim_uji_dengan_gambar(self):
+        gw, client = self._gw()
+        config.WA_LAMPIRAN_DIR.mkdir(parents=True)
+        (config.WA_LAMPIRAN_DIR / "ab12cd34-poster.png").write_bytes(b"png")
+        ok, teks = RunnerWA(gateway_factory=lambda: gw).kirim_uji("6281299998888", teks="Lihat",
+                                                                  lampiran="ab12cd34-poster.png")
+        self.assertTrue(ok, teks)
+        jenis, args, kw = client.kiriman[0]
+        self.assertEqual((jenis, kw["caption"]), ("gambar", "Lihat"))
+
+    def test_kirim_uji_gagal_dan_validasi(self):
+        gw, client = self._gw(terdaftar=())
+        r = RunnerWA(gateway_factory=lambda: gw)
+        ok, teks = r.kirim_uji("6281299998888", teks="Halo")
+        self.assertFalse(ok)
+        self.assertIn("tidak terdaftar", teks)
+        self.assertIn("[UJI] GAGAL", config.WA_LOG_FILE.read_text(encoding="utf-8"))
+        self.assertIn("tidak valid", r.kirim_uji("12345", teks="Halo")[1])
+        self.assertIn("kosong", r.kirim_uji("6281299998888", teks="")[1])
+        self.assertEqual(client.kiriman, [])
+
+    def test_kirim_uji_ditolak_di_mock(self):
+        ok, teks = RunnerWA().kirim_uji("6281299998888", teks="Halo")
+        self.assertFalse(ok)
+        self.assertIn("simulasi", teks)
+
+    def test_route_kirim_uji(self):
+        c = create_app().test_client()
+        r = c.post("/wa/kirim-uji", data={"nomor_uji": "6281299998888", "teks": "Halo"}, headers=HTMX)
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("simulasi", r.get_data(as_text=True))
+        self.assertIn('name="nomor_uji"', c.get("/wa").get_data(as_text=True))

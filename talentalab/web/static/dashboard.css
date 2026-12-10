@@ -3218,6 +3218,10 @@ tr:hover td { background: var(--hover-soft); }
 }
 .wa-card-foot { display: flex; align-items: center; gap: 8px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
 .wa-foot-spacer { flex: 1; }
+.wa-uji { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin-top: 16px; }
+.wa-uji .field-group { flex: 1 1 200px; max-width: 260px; }
+.wa-uji .btn-mini { height: 40px; }
+.wa-uji-note { flex-basis: 100%; margin: 0; font-size: 12px; color: var(--muted); }
 
 /* Preview */
 .wa-preview-card { position: sticky; top: 88px; }

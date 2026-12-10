@@ -99,6 +99,7 @@ WA_LAMPIRAN_DIR = _path(os.getenv("WA_LAMPIRAN_DIR", "data/wa_lampiran"))
 WA_LAMPIRAN_MAKS_MB = int(os.getenv("WA_LAMPIRAN_MAKS_MB", "16"))
 # Sesi login WhatsApp (neonize). Rahasia: siapa pun yang memegangnya bisa kirim atas nama nomor tertaut.
 WA_SESI_FILE = _path(os.getenv("WA_SESI_FILE", "data/wa_sesi.sqlite3"))
+WA_NOMOR_UJI = os.getenv("WA_NOMOR_UJI", "").strip()  # isian awal tombol "Kirim uji" di /wa
 WA_LOG_FILE = RUNTIME_DIR / "kirim_wa.log"
 WA_STOP_FILE = RUNTIME_DIR / "STOP_WA"
 WA_STATUS_FILE = RUNTIME_DIR / "wa_status.json"
