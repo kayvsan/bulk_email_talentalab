@@ -7,12 +7,24 @@ mengirim pesan atas nama nomor tertaut: jangan dibagikan atau di-commit.
 tanpa library native-nya.
 """
 
+import logging
 import mimetypes
 import threading
+from datetime import datetime
 from pathlib import Path
 
 from .. import config
+from . import chat_wa
 from .gateway import GatewayError
+from .nomor import normalisasi
+
+log = logging.getLogger(__name__)
+
+TIDAK_DIDUKUNG = "[pesan tidak didukung — buka di HP]"
+# Pembungkus yang isinya pesan biasa di field .message
+_PEMBUNGKUS = ("ephemeralMessage", "viewOnceMessage", "viewOnceMessageV2", "documentWithCaptionMessage")
+# Bukan pesan percakapan: tanda baca, reaksi, edit/hapus, distribusi kunci
+_ABAIKAN = ("protocolMessage", "reactionMessage", "senderKeyDistributionMessage", "pollUpdateMessage")
 
 
 class NeonizeGateway:
@@ -37,7 +49,7 @@ class NeonizeGateway:
 
     def _client_neonize(self):
         from neonize.client import NewClient
-        from neonize.events import ConnectedEv, DisconnectedEv, LoggedOutEv, PairStatusEv
+        from neonize.events import ConnectedEv, DisconnectedEv, LoggedOutEv, MessageEv, PairStatusEv
 
         self._sesi.parent.mkdir(parents=True, exist_ok=True)
         client = NewClient(str(self._sesi))  # nama = path database sesi
@@ -46,7 +58,17 @@ class NeonizeGateway:
         client.event(PairStatusEv)(self._on_pair)
         client.event(LoggedOutEv)(self._on_logged_out)
         client.event(DisconnectedEv)(self._on_disconnected)
+        client.event(MessageEv)(self._on_message)
         return client
+
+    def _on_message(self, _client, ev):
+        """Simpan chat pribadi dengan penerima blast ke kotak masuk; selainnya diabaikan."""
+        try:
+            hasil = uraikan_pesan(ev)
+            if hasil and chat_wa.penerima_blast(hasil["nomor"]):
+                chat_wa.simpan(**hasil)
+        except Exception:  # error di callback tidak boleh memutus koneksi WA
+            log.exception("Gagal menyimpan pesan WA masuk")
 
     def _on_qr(self, _client, data: bytes):
         with self._lock:
@@ -216,3 +238,61 @@ def qr_svg(data: str) -> str:
     svg = segno.make(data, error="l").svg_inline(scale=1, border=2, dark="#0A0D0B", light="#fff",
                                                  omitsize=True, svgclass="wa-qr-svg")
     return svg.replace("<svg ", '<svg role="img" aria-label="Kode QR WhatsApp" ', 1)
+
+
+def _nomor_dari(jid, alt) -> str | None:
+    """JID -> nomor 628xx. Alamat LID (anonim) diganti JID nomor HP alternatifnya."""
+    if getattr(jid, "Server", "") == "lid":
+        jid = alt
+    if getattr(jid, "Server", "") != "s.whatsapp.net":
+        return None
+    return normalisasi(getattr(jid, "User", ""))
+
+
+def _isi_pesan(msg) -> tuple[str, str] | None:
+    """Proto Message -> (teks, jenis). None = bukan pesan percakapan (reaksi, edit, dll)."""
+    for _ in range(3):  # buka pembungkus berlapis
+        bungkus = next((f for f in _PEMBUNGKUS if msg.HasField(f)), None)
+        if not bungkus:
+            break
+        msg = getattr(msg, bungkus).message
+    if any(msg.HasField(f) for f in _ABAIKAN):
+        return None
+    if msg.conversation:
+        return msg.conversation, "teks"
+    if msg.HasField("extendedTextMessage"):
+        return msg.extendedTextMessage.text, "teks"
+    if msg.HasField("imageMessage"):
+        return msg.imageMessage.caption, "gambar"
+    if msg.HasField("videoMessage"):
+        return msg.videoMessage.caption, "video"
+    if msg.HasField("documentMessage"):
+        d = msg.documentMessage
+        return d.caption or d.fileName or d.title, "dokumen"
+    if msg.ListFields():
+        return TIDAK_DIDUKUNG, "lainnya"  # stiker, voice note, lokasi, kontak, ...
+    return None
+
+
+def uraikan_pesan(ev) -> dict | None:
+    """MessageEv -> argumen chat_wa.simpan, atau None jika bukan chat pribadi yang relevan."""
+    info = ev.Info
+    src = info.MessageSource
+    if src.IsGroup or src.Chat.Server not in ("s.whatsapp.net", "lid"):
+        return None  # grup, status, broadcast, newsletter
+    if src.IsFromMe:  # dikirim dari HP sendiri -> tetap tampil di percakapan
+        nomor, arah = _nomor_dari(src.Chat, src.RecipientAlt), "keluar"
+    else:
+        nomor, arah = _nomor_dari(src.Sender, src.SenderAlt), "masuk"
+    if not nomor:
+        return None
+    isi = _isi_pesan(ev.Message)
+    if isi is None:
+        return None
+    ts = info.Timestamp or 0
+    if ts > 10**11:  # milidetik
+        ts /= 1000
+    return {
+        "nomor": nomor, "arah": arah, "teks": isi[0] or "", "jenis": isi[1], "id_pesan": info.ID or None,
+        "waktu": datetime.fromtimestamp(ts) if ts else datetime.now(),
+    }

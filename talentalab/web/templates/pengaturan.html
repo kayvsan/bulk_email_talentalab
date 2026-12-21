@@ -31,14 +31,24 @@
           <input type="number" name="port" value="{{ smtp.port }}" min="1" max="65535" required>
         </label>
         <label class="field-group">
-          <span>Email pengirim</span>
+          <span>Email login SMTP</span>
           <input type="email" name="user" value="{{ smtp.user }}" required>
         </label>
         <label class="field-group">
           <span>Nama pengirim</span>
           <input type="text" name="nama" value="{{ smtp.nama }}" maxlength="200" required>
         </label>
+        <label class="field-group">
+          <span>Alamat From (opsional)</span>
+          <input type="email" name="dari" value="{{ smtp.dari }}" maxlength="200"
+                 placeholder="Kosongkan agar sama dengan email login">
+        </label>
       </div>
+      <small class="konten-field-help">
+        Alamat From yang berbeda dari email login harus sudah ditambahkan di Gmail lewat
+        Setelan &rsaquo; Akun &rsaquo; "Kirim email sebagai". Kalau belum, Gmail tetap memakai email login.
+        Alamat ini juga dipakai untuk <code>{unsub}</code> (email berhenti langganan).
+      </small>
       <label class="field-group">
         <span>App Password ({{ 'sudah tersimpan' if smtp.ada_password else 'belum diisi' }})</span>
         <input type="password" name="password" autocomplete="new-password" maxlength="200"
@@ -65,7 +75,16 @@
         <span>Kirim ke</span>
         <input type="email" name="tujuan" placeholder="alamat Anda sendiri" required>
       </label>
-      <small class="konten-field-help">Memakai pengaturan yang sudah disimpan dan konten Utama. Status penerima tidak berubah.</small>
+      <label class="field-group">
+        <span>Template</span>
+        <select name="template">
+          <option value="">Utama</option>
+          {% for t in daftar_template %}
+            <option value="{{ t.id }}">{{ t.nama }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <small class="konten-field-help">Memakai pengaturan yang sudah disimpan dan template yang dipilih. Status penerima tidak berubah.</small>
       <div class="pengaturan-aksi">
         <button type="submit" class="btn-engine btn-dry"><span>Kirim Email Tes</span></button>
       </div>

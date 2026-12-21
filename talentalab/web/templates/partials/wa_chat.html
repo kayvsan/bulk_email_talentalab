@@ -1,0 +1,16 @@
+{% if pesan_list %}
+  {% set ns = namespace(tgl='') %}
+  {% for p in pesan_list %}
+    {% if p.waktu[:10] != ns.tgl %}
+      {% set ns.tgl = p.waktu[:10] %}
+      <div class="wa-chat-date">{{ p.waktu[8:10] }}/{{ p.waktu[5:7] }}/{{ p.waktu[:4] }}</div>
+    {% endif %}
+    <div class="wa-bubble {{ 'wa-bubble-in' if p.arah == 'masuk' }}">
+      {% if p.jenis in ('gambar', 'video', 'dokumen') %}<div class="wa-bubble-tag">[{{ p.jenis }}]</div>{% endif %}
+      {% if p.teks %}<div class="wa-bubble-text">{{ format_html(p.teks) }}</div>{% endif %}
+      <div class="wa-bubble-meta">{{ p.waktu[11:16] }}</div>
+    </div>
+  {% endfor %}
+{% else %}
+  <div class="wa-empty-bubble">Belum ada pesan.</div>
+{% endif %}

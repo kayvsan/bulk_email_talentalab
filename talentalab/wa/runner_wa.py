@@ -14,6 +14,7 @@ from datetime import datetime
 from .. import config
 from ..config import ConfigError
 from . import antrean as antrean_wa
+from . import chat_wa
 from . import lampiran as lampiran_wa
 from . import pesan as pesan_wa
 from . import status_wa
@@ -66,12 +67,18 @@ class RunnerWA:
 
     def mulai_kirim(self, mode: str, teks: str = "", lampiran: str = "", provinsi: str = "", kota: str = "",
                     sumber: str = "", batas: int | None = None, jeda_min: int | None = None,
-                    jeda_max: int | None = None, label: str | None = None, template: str = ""):
+                    jeda_max: int | None = None, label: str | None = None, template: str = "",
+                    rolling: list[str] | None = None):
+        """rolling: daftar ID template WA yang dipakai bergantian per penerima (menggantikan teks/lampiran)."""
         if mode not in ("dry", "real"):
             return False, "Mode tidak dikenal."
         if self.berjalan():
             return False, "Blast WA masih berjalan."
-        teks, info_lampiran, error = self._validasi_pesan(teks, lampiran)
+        if rolling is not None:
+            daftar_pesan, error = self._pesan_rolling(rolling)
+        else:
+            teks, info_lampiran, error = self._validasi_pesan(teks, lampiran)
+            daftar_pesan = [(teks, info_lampiran, "")]
         if error:
             return False, error
 
@@ -101,11 +108,14 @@ class RunnerWA:
         judul = f'JADWAL WA "{label}"' if label else ("SIMULASI WA" if mode == "dry" else "KIRIM WA SUNGGUHAN")
         filt = [f"{k}={v.strip()}" for k, v in (("provinsi", provinsi), ("kota", kota), ("sumber", sumber)) if v and v.strip()]
         info = f" [{', '.join(filt)}]" if filt else ""
-        if template:
-            from .template_wa import nama_template
-            info += f" · template {nama_template(template)}"
-        if info_lampiran:
-            info += f" · lampiran {info_lampiran['label']}"
+        if len(daftar_pesan) > 1:
+            info += f" · rolling {len(daftar_pesan)} template"
+        else:
+            if template:
+                from .template_wa import nama_template
+                info += f" · template {nama_template(template)}"
+            if daftar_pesan[0][1]:
+                info += f" · lampiran {daftar_pesan[0][1]['label']}"
 
         config.RUNTIME_DIR.mkdir(exist_ok=True)
         config.WA_STOP_FILE.unlink(missing_ok=True)
@@ -114,10 +124,29 @@ class RunnerWA:
             self.mode, self.mulai, self.jadwal = mode, datetime.now(), label
             self.progres = (0, len(daftar))
             self._thread = threading.Thread(
-                target=self._jalan, args=(mode, teks, info_lampiran, daftar, jeda, f"{judul}{info}"),
+                target=self._jalan, args=(mode, daftar_pesan, daftar, jeda, f"{judul}{info}"),
                 name="talentalab-wa", daemon=True)
             self._thread.start()
         return True, f"{judul}{info} dimulai ({len(daftar)} nomor)."
+
+    @classmethod
+    def _pesan_rolling(cls, ids: list[str]):
+        """([(teks, info_lampiran, nama_template), ...], error) untuk mode rolling."""
+        from . import template_wa
+        ids = list(dict.fromkeys(i for i in ids if i))  # buang kosong & dobel, urutan tetap
+        if len(ids) < 2:
+            return [], "Pilih minimal 2 template untuk rolling."
+        hasil = []
+        for tid in ids:
+            try:
+                tpl = template_wa.muat(tid)
+            except ConfigError as e:
+                return [], str(e)
+            teks, info_lampiran, error = cls._validasi_pesan(tpl["teks"], tpl["lampiran"])
+            if error:
+                return [], f'Template "{tpl["nama"]}": {error}'
+            hasil.append((teks, info_lampiran, tpl["nama"]))
+        return hasil, None
 
     @staticmethod
     def _validasi_pesan(teks: str, lampiran: str):
@@ -151,11 +180,8 @@ class RunnerWA:
         isi = pesan_wa.render(teks, CONTOH_UJI)
         tampil_nomor = tampil(tujuan)
         try:
-            gw = self.gateway()
-            if info_lampiran:
-                gw.kirim_media(ke_jid(tujuan), str(lampiran_wa.path(info_lampiran["nama"])), isi, info_lampiran["jenis"])
-            else:
-                gw.kirim_teks(ke_jid(tujuan), isi)
+            id_pesan = self._kirim(self.gateway(), tujuan, isi, info_lampiran)
+            catat_keluar(tujuan, isi, info_lampiran, id_pesan)
             hasil, ok = f"TERKIRIM -> {tampil_nomor}", True
         except (GatewayError, OSError, ConfigError) as e:
             hasil, ok = f"GAGAL -> {tampil_nomor}: {e}", False
@@ -166,13 +192,23 @@ class RunnerWA:
             return True, f"Pesan uji terkirim ke {tampil_nomor}. Cek WhatsApp di ponsel tersebut."
         return False, f"Kirim uji gagal: {hasil.split(': ', 1)[-1]}"
 
+    @staticmethod
+    def _kirim(gw, nomor, isi, info_lampiran) -> str:
+        if info_lampiran:
+            return gw.kirim_media(ke_jid(nomor), str(lampiran_wa.path(info_lampiran["nama"])), isi,
+                                  info_lampiran["jenis"])
+        return gw.kirim_teks(ke_jid(nomor), isi)
+
     def _log(self, fh, teks: str):
         fh.write(teks + "\n")
         fh.flush()
 
-    def _jalan(self, mode, teks, info_lampiran, daftar, jeda, judul):
+    def _jalan(self, mode, daftar_pesan, daftar, jeda, judul):
         total = len(daftar)
         ok_n = gagal_n = 0
+        # Rolling: penerima ke-i memakai template ke-(awal + i) secara bergiliran. Titik awal acak
+        # supaya template pertama tidak selalu paling sering terpakai bila blast sering berhenti di tengah.
+        awal = random.randrange(len(daftar_pesan))
         with open(config.WA_LOG_FILE, "a", encoding="utf-8") as fh:
             self._log(fh, f"\n===== Mulai {judul} {datetime.now():%Y-%m-%d %H:%M:%S} =====")
             self._log(fh, f"{total} nomor dalam antrean WA" + (" (SIMULASI)" if mode == "dry" else ""))
@@ -181,20 +217,20 @@ class RunnerWA:
                 if self.stop_diminta:
                     self._log(fh, "Dihentikan oleh pengguna.")
                     break
+                teks, info_lampiran, nama_tpl = daftar_pesan[(awal + i - 1) % len(daftar_pesan)]
                 isi = pesan_wa.render(teks, row)
                 tujuan = f"{row['nomor']} ({row.get('nama_ssb') or row.get('nama') or '-'})"
+                if len(daftar_pesan) > 1:
+                    tujuan += f" [{nama_tpl}]"
                 ts = f"{datetime.now():%H:%M:%S}"
                 try:
                     if mode == "dry":
                         status_wa.tandai(row["nomor"], "simulasi")
                         self._log(fh, f"[{ts}] ({i}/{total}) [SIMULASI] -> {tujuan}")
                     else:
-                        if info_lampiran:
-                            gw.kirim_media(ke_jid(row["nomor"]), str(lampiran_wa.path(info_lampiran["nama"])),
-                                           isi, info_lampiran["jenis"])
-                        else:
-                            gw.kirim_teks(ke_jid(row["nomor"]), isi)
+                        id_pesan = self._kirim(gw, row["nomor"], isi, info_lampiran)
                         status_wa.tandai(row["nomor"], "terkirim")
+                        catat_keluar(row["nomor"], isi, info_lampiran, id_pesan)
                         self._log(fh, f"[{ts}] ({i}/{total}) TERKIRIM -> {tujuan}")
                     ok_n += 1
                 except (GatewayError, OSError) as e:
@@ -225,6 +261,15 @@ class RunnerWA:
         config.RUNTIME_DIR.mkdir(exist_ok=True)
         config.WA_STOP_FILE.touch()
         return True, "Permintaan stop dikirim. Blast WA berhenti setelah pesan yang sedang diproses."
+
+
+def catat_keluar(nomor: str, isi: str, info_lampiran, id_pesan) -> None:
+    """Catat pesan terkirim ke kotak masuk sebagai konteks balasan. Gagal mencatat tidak menggagalkan kirim."""
+    try:
+        jenis = info_lampiran["jenis"] if info_lampiran else "teks"
+        chat_wa.simpan(nomor, "keluar", isi, jenis=jenis, id_pesan=str(id_pesan) if id_pesan else None)
+    except Exception:
+        pass
 
 
 def tail_log(n: int = 50) -> list[str]:

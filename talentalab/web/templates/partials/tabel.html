@@ -48,11 +48,21 @@
           {% endif %}
         </td>
         <td>
-          {% if r.sumber %}
-            <span class="source-tag">{{ r.sumber }}</span>
-          {% else %}
-            <span class="cell-muted">—</span>
-          {% endif %}
+          <div class="sumber-cell">
+            {% if r.sumber %}
+              <span class="source-tag">{{ r.sumber }}</span>
+            {% else %}
+              <span class="cell-muted">—</span>
+            {% endif %}
+            {% if data_source == 'api' and (r.sumber or '') | trim | lower != 'trial' %}
+              <button type="button" class="btn-mini btn-mini-trial"
+                      title="Ubah sumber menjadi trial"
+                      hx-post="/api/ssb/{{ r.id }}/trial" hx-target="#pesan"
+                      hx-confirm="Ubah sumber {{ r.nama_ssb or r.email }} dari '{{ r.sumber or '-' }}' menjadi 'trial'?">
+                → Trial
+              </button>
+            {% endif %}
+          </div>
         </td>
         <td><span class="tag {{ k }}" title="{{ r.status }}">{{ (r.status or 'new') | lower if data_source == 'api' else (r.status or 'Belum') }}</span></td>
         <td class="mono">{{ r.waktu or '—' }}</td>
@@ -75,6 +85,7 @@
                   Reset → new
                 </button>
               {% endif %}
+
             </div>
           </td>
         {% endif %}

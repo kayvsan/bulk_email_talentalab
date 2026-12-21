@@ -1,6 +1,7 @@
 """Tes halaman Blast WA (gateway mock): nomor, pesan, template, antrean, runner, route, dan jadwal WA."""
 
 import io
+import re
 import sys
 import tempfile
 import threading
@@ -14,7 +15,7 @@ from unittest import mock
 from talentalab import config, excel, scheduler
 from talentalab.config import ConfigError
 from talentalab.web import create_app
-from talentalab.wa import antrean, nomor, pesan, status_wa, template_wa
+from talentalab.wa import antrean, chat_wa, nomor, pesan, status_wa, template_wa
 from talentalab.wa import runner_wa as runner_wa_mod
 from talentalab.wa import neonize_gw
 from talentalab.wa.gateway import GatewayError, get_gateway, set_gateway
@@ -52,6 +53,7 @@ class _Lingkungan(unittest.TestCase):
             "WA_LOG_FILE": d / "kirim_wa.log",
             "WA_STOP_FILE": d / "STOP_WA",
             "WA_STATUS_FILE": d / "wa_status.json",
+            "WA_CHAT_FILE": d / "wa_chat.sqlite3",
             "JADWAL_FILE": d / "jadwal.json",
             "WA_GATEWAY": "mock",
             "WA_MAKS_PER_HARI": 100,  # jangan ikut nilai .env lokal
@@ -108,6 +110,52 @@ class TemplateDanAntreanTests(_Lingkungan):
         with self.assertRaises(ConfigError):
             template_wa.path_template("../luar")
 
+    def _xlsx(self, baris):
+        from openpyxl import Workbook
+        wb = Workbook()
+        for r in baris:
+            wb.active.append(r)
+        buf = io.BytesIO()
+        wb.save(buf)
+        return buf.getvalue()
+
+    def test_impor_template_excel(self):
+        lama = template_wa.simpan("", "Promo Batu", "Teks lama", "brosur.pdf")
+        data = self._xlsx([
+            ["Nama", "Pesan"],
+            ["Promo Batu", "Halo {nama},\nbaris dua"],
+            ["Follow up", "Hai {nama_ssb}"],
+            ["", "tanpa nama"],
+            ["Follow up", "dobel"],
+            [None, None],
+            ["Kosong", None],
+        ])
+        h = template_wa.impor_excel(data)
+        self.assertEqual(h["baru"], ["Follow up"])
+        self.assertEqual(h["diperbarui"], ["Promo Batu"])
+        self.assertEqual([no for no, _ in h["gagal"]], [4, 5, 6])
+        t = template_wa.muat(lama)
+        self.assertEqual((t["teks"], t["lampiran"]), ("Halo {nama},\nbaris dua", "brosur.pdf"))
+        self.assertEqual(len(template_wa.daftar()), 2)
+
+        with self.assertRaises(ConfigError):
+            template_wa.impor_excel(self._xlsx([["judul", "isi lain"], ["a", "b"]]))
+        with self.assertRaises(ConfigError):
+            template_wa.impor_excel(b"bukan excel")
+        # File format bisa langsung di-import kembali
+        self.assertEqual(len(template_wa.impor_excel(template_wa.buat_format_excel())["baru"]), 2)
+
+    def test_route_impor_template_excel(self):
+        client = create_app().test_client()
+        self.assertEqual(client.get("/wa/template/format.xlsx").status_code, 200)
+        self.assertIn("Import dari Excel", client.get("/wa").get_data(as_text=True))
+        resp = client.post("/wa/template/import", headers=HTMX, content_type="multipart/form-data",
+                           data={"file": (io.BytesIO(self._xlsx([["nama", "pesan"], ["A", "Halo"]])), "t.xlsx")})
+        self.assertIn("1 template WA tersimpan", resp.get_data(as_text=True))
+        resp = client.post("/wa/template/import", headers=HTMX, content_type="multipart/form-data",
+                           data={"file": (io.BytesIO(b"x"), "t.csv")})
+        self.assertIn(".xlsx", resp.get_data(as_text=True))
+
     def test_antrean_filter_dedup_dan_riwayat(self):
         d = antrean.susun(list(ROWS), riwayat={})
         self.assertEqual([r["nomor"] for r in d["antrean"]], ["6281234567890", "6281311112222"])
@@ -138,6 +186,41 @@ class RunnerTests(_Lingkungan):
         self.assertFalse(ok)
         self.assertIn("kosong", teks)
         self.assertEqual(status_wa.hapus_simulasi(), 2)
+
+    def test_rolling_template_bergiliran(self):
+        a = template_wa.simpan("", "A", "Pesan A {nama}")
+        b = template_wa.simpan("", "B", "Pesan B {nama}")
+        c = template_wa.simpan("", "C", "Pesan C {nama}")
+        r = RunnerWA()
+        # Validasi
+        self.assertIn("minimal 2", r.mulai_kirim("dry", rolling=[a])[1])
+        self.assertIn("minimal 2", r.mulai_kirim("dry", rolling=[a, a])[1])
+        self.assertFalse(r.mulai_kirim("dry", rolling=[a, "tidak-ada"])[0])
+
+        # Urutan kirim: A, B, C, A, B (dimulai dari template pertama)
+        terkirim = []
+        gw = mock.Mock()
+        gw.kirim_teks.side_effect = lambda jid, isi: terkirim.append(isi) or "id"
+        r = RunnerWA(gateway_factory=lambda: gw, tidur=lambda s: None)
+        daftar_pesan, err = r._pesan_rolling([a, b, c])
+        self.assertIsNone(err)
+        rows = [{"nomor": f"62812000000{i}", "nama": f"P{i}"} for i in range(5)]
+        with mock.patch.object(runner_wa_mod.random, "randrange", return_value=0):
+            r._jalan("real", daftar_pesan, rows, (0, 0), "TES")
+        self.assertEqual(terkirim, ["Pesan A P0", "Pesan B P1", "Pesan C P2", "Pesan A P3", "Pesan B P4"])
+        self.assertIn("[B]", config.WA_LOG_FILE.read_text(encoding="utf-8"))
+
+    def test_route_kirim_rolling(self):
+        a = template_wa.simpan("", "A", "Pesan A")
+        b = template_wa.simpan("", "B", "Pesan B")
+        app = create_app()
+        client = app.test_client()
+        self.assertIn(b'name="mode_rolling"', client.get("/wa").data)
+        r = client.post("/wa/kirim?mode=dry", data={"mode_rolling": "1", "rolling": [a]}, headers=HTMX)
+        self.assertIn(b"minimal 2", r.data)
+        r = client.post("/wa/kirim?mode=dry", data={"mode_rolling": "1", "rolling": [a, b]}, headers=HTMX)
+        self.assertIn(b"rolling 2 template", r.data)
+        app.extensions["runner_wa"].tunggu(5)
 
     def test_kirim_nyata_ditolak_di_mock(self):
         ok, teks = RunnerWA().mulai_kirim("real", teks="Halo")
@@ -265,6 +348,21 @@ class JadwalWaTests(_Lingkungan):
         # Tanpa runner WA, jadwal WA tidak disentuh
         scheduler.simpan_jadwal(self._jadwal(nama="WA lain", wa_template=tid))
         self.assertEqual(scheduler.cek(senin, email_runner), [])
+
+    def test_jadwal_rolling_semua_template(self):
+        with self.assertRaises(ConfigError):
+            template_wa.pastikan_ada(template_wa.ROLLING_SEMUA)  # belum ada 2 template
+        template_wa.simpan("", "A", "Pesan A")
+        template_wa.simpan("", "B", "Pesan B")
+        scheduler.simpan_jadwal(self._jadwal(wa_template=template_wa.ROLLING_SEMUA))
+        email_runner = mock.Mock()
+        email_runner.berjalan.return_value = False
+        r = RunnerWA()
+        log = scheduler.cek(datetime(2026, 12, 7, 9, 1), email_runner, runner_wa=r)
+        r.tunggu(5)
+        self.assertIn("rolling 2 template", log[0])
+        client = create_app().test_client()
+        self.assertIn(b"Rolling semua template (2)", client.get("/partials/jadwal").data)
 
     def test_route_simpan_jadwal_wa(self):
         tid = template_wa.simpan("", "Promo", "Halo")
@@ -494,3 +592,148 @@ class KirimUjiTests(_Lingkungan):
         self.assertEqual(r.status_code, 200)
         self.assertIn("simulasi", r.get_data(as_text=True))
         self.assertIn('name="nomor_uji"', c.get("/wa").get_data(as_text=True))
+
+
+# ================= Kotak masuk WA =================
+
+def _event(nomor="6281234567890", teks="Halo kak", id_pesan="IN1", grup=False, dari_saya=False, lid=False, ts=0):
+    """MessageEv neonize asli (protobuf), tanpa jaringan."""
+    from neonize.proto.Neonize_pb2 import Message as Ev
+
+    ev = Ev()
+    ev.Info.ID = id_pesan
+    ev.Info.Timestamp = ts
+    src = ev.Info.MessageSource
+    src.IsGroup, src.IsFromMe = grup, dari_saya
+    lawan = src.Chat
+    lawan.Server, lawan.User = ("g.us", "1203") if grup else (("lid", "999") if lid else ("s.whatsapp.net", nomor))
+    if not dari_saya:
+        src.Sender.Server, src.Sender.User = ("lid", "999") if lid else ("s.whatsapp.net", nomor)
+        if lid:
+            src.SenderAlt.Server, src.SenderAlt.User = "s.whatsapp.net", nomor
+    elif lid:
+        src.RecipientAlt.Server, src.RecipientAlt.User = "s.whatsapp.net", nomor
+    ev.Message.conversation = teks
+    return ev
+
+
+class ChatStoreTests(_Lingkungan):
+    def test_simpan_dedup_urutan_dan_dibaca(self):
+        t = datetime(2026, 12, 1, 9, 0)
+        self.assertTrue(chat_wa.simpan("6281", "keluar", "Promo", id_pesan="K1", waktu=t))
+        self.assertTrue(chat_wa.simpan("6281", "masuk", "Info dong", id_pesan="M1", waktu=t.replace(minute=5)))
+        self.assertFalse(chat_wa.simpan("6281", "masuk", "Info dong", id_pesan="M1", waktu=t.replace(minute=5)))
+        chat_wa.simpan("6282", "keluar", "Promo", id_pesan="K2", waktu=t)  # belum membalas: tidak tampil
+        chat_wa.simpan("6283", "masuk", "Halo", id_pesan="M3", waktu=t.replace(hour=10))
+        daftar = chat_wa.daftar_percakapan()
+        self.assertEqual([c["nomor"] for c in daftar], ["6283", "6281"])
+        self.assertEqual(daftar[1]["belum"], 1)
+        self.assertEqual(chat_wa.jumlah_belum_dibaca(), 2)
+        self.assertEqual([p["teks"] for p in chat_wa.percakapan("6281")], ["Promo", "Info dong"])
+        self.assertEqual(chat_wa.tandai_dibaca("6281"), 1)
+        self.assertEqual(chat_wa.jumlah_belum_dibaca(), 1)
+
+    def test_penerima_blast(self):
+        self.assertFalse(chat_wa.penerima_blast("6281234567890"))
+        status_wa.tandai("6281234567890", "simulasi")
+        self.assertFalse(chat_wa.penerima_blast("6281234567890"))
+        status_wa.tandai("6281234567890", "terkirim")
+        self.assertTrue(chat_wa.penerima_blast("6281234567890"))
+        chat_wa.simpan("6281299998888", "keluar", "uji")
+        self.assertTrue(chat_wa.penerima_blast("6281299998888"))
+
+
+class PesanMasukTests(_Lingkungan):
+    def setUp(self):
+        super().setUp()
+        self.gw = NeonizeGateway(sesi=Path(self.tmp.name) / "sesi.sqlite3", buat_client=FakeClient)
+        status_wa.tandai("6281234567890", "terkirim")
+
+    def test_balasan_penerima_disimpan(self):
+        self.gw._on_message(None, _event(ts=1765950000))
+        self.gw._on_message(None, _event())  # dikirim ulang whatsmeow: tidak dobel
+        p = chat_wa.percakapan("6281234567890")
+        self.assertEqual(len(p), 1)
+        self.assertEqual((p[0]["arah"], p[0]["teks"], p[0]["dibaca"]), ("masuk", "Halo kak", 0))
+
+    def test_lid_memakai_nomor_alternatif(self):
+        self.gw._on_message(None, _event(lid=True))
+        self.assertEqual(len(chat_wa.percakapan("6281234567890")), 1)
+
+    def test_dari_hp_sendiri_dicatat_keluar(self):
+        self.gw._on_message(None, _event(dari_saya=True, id_pesan="OUT1"))
+        self.assertEqual(chat_wa.percakapan("6281234567890")[0]["arah"], "keluar")
+
+    def test_diabaikan(self):
+        self.gw._on_message(None, _event(nomor="6281300000000", id_pesan="A"))  # bukan penerima blast
+        self.gw._on_message(None, _event(grup=True, id_pesan="B"))
+        ev = _event(id_pesan="C")
+        ev.Message.Clear()
+        ev.Message.reactionMessage.text = "👍"
+        self.gw._on_message(None, ev)
+        self.assertEqual(chat_wa.daftar_percakapan(), [])
+
+    def test_jenis_media(self):
+        ev = _event(id_pesan="D")
+        ev.Message.Clear()
+        ev.Message.imageMessage.caption = "ini fotonya"
+        self.gw._on_message(None, ev)
+        ev = _event(id_pesan="E")
+        ev.Message.Clear()
+        ev.Message.stickerMessage.mimetype = "image/webp"
+        self.gw._on_message(None, ev)
+        p = chat_wa.percakapan("6281234567890")
+        self.assertEqual([(x["jenis"], x["teks"]) for x in p],
+                         [("gambar", "ini fotonya"), ("lainnya", neonize_gw.TIDAK_DIDUKUNG)])
+
+    def test_error_tidak_bocor(self):
+        with mock.patch.object(chat_wa, "simpan", side_effect=RuntimeError("db rusak")):
+            self.gw._on_message(None, _event())  # tidak raise
+
+    def test_blast_dan_kirim_uji_tercatat_keluar(self):
+        client = FakeClient(terdaftar=("6281299998888",))
+        gw = NeonizeGateway(sesi=Path(self.tmp.name) / "sesi2.sqlite3", buat_client=lambda: client)
+        gw.hubungkan()
+        gw._on_connected(client, None)
+        self.addCleanup(gw.berhenti)
+        ok, teks = RunnerWA(gateway_factory=lambda: gw).kirim_uji("6281299998888", teks="Halo {nama}")
+        self.assertTrue(ok, teks)
+        p = chat_wa.percakapan("6281299998888")
+        self.assertEqual((p[0]["id"], p[0]["arah"], p[0]["teks"]), ("MSG1", "keluar", "Halo Budi"))
+
+
+class KotakMasukRouteTests(_Lingkungan):
+    def setUp(self):
+        super().setUp()
+        self.app = create_app()
+        self.c = self.app.test_client()
+        status_wa.tandai("6281234567890", "terkirim")
+        chat_wa.simpan("6281234567890", "masuk", "Mau <b>info</b>", id_pesan="M1")
+
+    def test_halaman_daftar_dan_chat(self):
+        self.assertIn("Kotak Masuk", self.c.get("/wa/masuk").get_data(as_text=True))
+        r = self.c.get("/wa/masuk?nomor=081234567890")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("SSB Garuda", r.get_data(as_text=True))
+        daftar = self.c.get("/partials/wa/masuk/daftar").get_data(as_text=True)
+        self.assertIn("SSB Garuda", daftar)
+        self.assertIn("1</span>", self.c.get("/partials/wa/masuk/badge").get_data(as_text=True))
+        chat = self.c.get("/partials/wa/masuk/chat/6281234567890").get_data(as_text=True)
+        self.assertIn("Mau &lt;b&gt;info&lt;/b&gt;", chat)  # teks penerima di-escape
+        self.assertEqual(chat_wa.jumlah_belum_dibaca(), 0)
+        self.assertNotIn("nav-badge\"", self.c.get("/partials/wa/masuk/badge").get_data(as_text=True))
+        self.assertEqual(self.c.get("/partials/wa/masuk/chat/6281300000000").status_code, 404)
+
+    def test_badge_tidak_mewarisi_swap_halaman(self):
+        html = self.c.get("/wa").get_data(as_text=True)
+        badge = re.search(r'<span class="nav-badge-wrap"[^>]*>', html).group(0)
+        for attr in ('hx-target="this"', 'hx-push-url="false"', 'hx-select=".nav-badge-isi"', 'hx-swap="innerHTML"'):
+            self.assertIn(attr, badge)
+        self.assertIn('class="nav-badge-isi"', self.c.get("/partials/wa/masuk/badge").get_data(as_text=True))
+
+    def test_hanya_lihat(self):
+        html = self.c.get("/wa/masuk?nomor=6281234567890").get_data(as_text=True)
+        self.assertNotIn("<textarea", html)
+        self.assertNotIn("/balas", html)
+        r = self.c.post("/wa/masuk/6281234567890/balas", data={"teks": "Halo"}, headers=HTMX)
+        self.assertIn(r.status_code, (404, 405))

@@ -352,10 +352,15 @@ def _mulai_jadwal_email(it: dict[str, Any], runner):
 def _mulai_jadwal_wa(it: dict[str, Any], runner_wa):
     """Jadwal WA mengirim sungguhan jika gateway siap; selama gateway simulasi, jalan sebagai simulasi."""
     from .wa import template_wa
-    try:
-        tpl = template_wa.muat(it.get("wa_template", ""))
-    except ConfigError as e:
-        return False, str(e)
+    rolling = None
+    tpl = {"teks": "", "lampiran": ""}
+    if it.get("wa_template") == template_wa.ROLLING_SEMUA:
+        rolling = [t["id"] for t in template_wa.daftar()]  # template terbaru saat jadwal berjalan
+    else:
+        try:
+            tpl = template_wa.muat(it.get("wa_template", ""))
+        except ConfigError as e:
+            return False, str(e)
     try:
         gw_nyata = runner_wa.gateway().nyata
     except ConfigError as e:
@@ -371,7 +376,8 @@ def _mulai_jadwal_wa(it: dict[str, Any], runner_wa):
         jeda_min=int(it.get("jeda_min", config.WA_JEDA_MIN)),
         jeda_max=int(it.get("jeda_max", config.WA_JEDA_MAX)),
         label=it.get("nama", ""),
-        template=it.get("wa_template", ""),
+        template="" if rolling is not None else it.get("wa_template", ""),
+        rolling=rolling,
     )
 
 

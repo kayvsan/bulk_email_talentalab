@@ -7,7 +7,7 @@ tersimpan, kecuali server (host/port) diganti.
 import os
 import smtplib
 
-from . import config
+from . import config, pustaka
 from .config import ConfigError
 from .email_builder import buat_email
 from .sender import buka_smtp
@@ -43,6 +43,9 @@ def validasi(data) -> dict:
     user = _satu_baris(data.get("user"), "Email pengirim")
     if user.count("@") != 1 or " " in user or not all(user.split("@")):
         raise ConfigError("Email pengirim tidak valid.")
+    dari = _satu_baris(data.get("dari"), "Alamat From")
+    if dari and (dari.count("@") != 1 or any(c in dari for c in " ,;<>\"") or not all(dari.split("@"))):
+        raise ConfigError("Alamat From tidak valid.")
     nama = _satu_baris(data.get("nama"), "Nama pengirim")
     if not nama:
         raise ConfigError("Nama pengirim harus diisi.")
@@ -57,7 +60,7 @@ def validasi(data) -> dict:
     if not password:
         raise ConfigError("Password belum diisi.")
 
-    return {"host": host, "port": port, "user": user, "password": password, "nama": nama}
+    return {"host": host, "port": port, "user": user, "password": password, "nama": nama, "dari": dari}
 
 
 def simpan(data):
@@ -70,6 +73,7 @@ def simpan(data):
         "SMTP_PORT": str(d["port"]),
         "SMTP_USER": d["user"],
         "SMTP_PASS": d["password"],
+        "SMTP_FROM": d["dari"],
         "SENDER_NAME": d["nama"],
     }
     try:
@@ -84,9 +88,9 @@ def simpan(data):
     os.environ.update(nilai)
     config.SMTP_HOST, config.SMTP_PORT = d["host"], d["port"]
     config.SMTP_USER, config.SMTP_PASS = d["user"], d["password"]
-    config.SENDER_NAME = d["nama"]
-    if "UNSUBSCRIBE_EMAIL" not in os.environ:
-        config.UNSUBSCRIBE_EMAIL = d["user"]
+    config.SENDER_NAME, config.SMTP_FROM = d["nama"], d["dari"]
+    if "UNSUBSCRIBE_EMAIL" not in os.environ:  # {unsub} ikut alamat From
+        config.UNSUBSCRIBE_EMAIL = d["dari"] or d["user"]
 
 
 def tes_koneksi(data):
@@ -99,14 +103,15 @@ def tes_koneksi(data):
         raise ConfigError(f"Koneksi gagal: {e}") from e
 
 
-def kirim_email_tes(tujuan: str):
-    """Kirim satu email konten Utama memakai pengaturan tersimpan."""
+def kirim_email_tes(tujuan: str, template: str = ""):
+    """Kirim satu email tes memakai pengaturan tersimpan. `template` kosong = konten Utama."""
     tujuan = _satu_baris(tujuan, "Alamat tujuan")
     if tujuan.count("@") != 1 or any(c in tujuan for c in " ,;<>") or not all(tujuan.split("@")):
         raise ConfigError("Isi satu alamat email tujuan yang valid.")
     if not config.SMTP_PASS:
         raise ConfigError("Password belum disimpan.")
-    msg = buat_email("Tes", tujuan)
+    path = pustaka.pastikan_ada(str(template or "").strip())
+    msg = buat_email("Tes", tujuan, path=path)
     try:
         server = buka_smtp(config.SMTP_HOST, config.SMTP_PORT, config.SMTP_USER, config.SMTP_PASS)
         try:

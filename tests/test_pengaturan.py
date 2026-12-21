@@ -23,7 +23,7 @@ class PengaturanTests(unittest.TestCase):
         self.env.write_text("# komentar\nAPI_KEY=abc\nSMTP_PASS=lama\n", encoding="utf-8")
         for nama, nilai in (("ENV_FILE", self.env), ("SMTP_HOST", "smtp.gmail.com"), ("SMTP_PORT", 587),
                             ("SMTP_USER", "lama@example.com"), ("SMTP_PASS", RAHASIA),
-                            ("SENDER_NAME", "Lama"), ("UNSUBSCRIBE_EMAIL", "lama@example.com"),
+                            ("SENDER_NAME", "Lama"), ("SMTP_FROM", ""), ("UNSUBSCRIBE_EMAIL", "lama@example.com"),
                             ("CONTENT_FILE", Path(tmp.name) / "konten.json"), ("WA_NUMBER", "081200000000")):
             p = mock.patch.object(config, nama, nilai)
             p.start()
@@ -58,6 +58,17 @@ class PengaturanTests(unittest.TestCase):
         # Proses pengirim mewarisi os.environ, jadi harus ikut berubah
         self.assertEqual(os.environ["SMTP_USER"], "baru@example.com")
         self.assertEqual(config.UNSUBSCRIBE_EMAIL, "baru@example.com")
+
+    def test_simpan_alamat_from(self):
+        self._post("/pengaturan", self._form(dari="info@talentalab.biz.id"))
+        self.assertEqual(dotenv_values(self.env)["SMTP_FROM"], "info@talentalab.biz.id")
+        self.assertEqual(config.SMTP_FROM, "info@talentalab.biz.id")
+        self.assertEqual(config.UNSUBSCRIBE_EMAIL, "info@talentalab.biz.id")
+        self.assertIn('value="info@talentalab.biz.id"', self.client.get("/pengaturan").get_data(as_text=True))
+        resp = self._post("/pengaturan", self._form(dari="a@b.c, x@y.z"))
+        self.assertIn("Alamat From tidak valid", resp.get_data(as_text=True))
+        self._post("/pengaturan", self._form(dari=""))
+        self.assertEqual(config.SMTP_FROM, "")
 
     def test_password_baru_spasi_dibuang(self):
         self._post("/pengaturan", self._form(password="abcd efgh ijkl mnop"))
@@ -94,6 +105,44 @@ class PengaturanTests(unittest.TestCase):
             resp = self._post("/pengaturan/email-tes", {"tujuan": "a@example.com"})
         self.assertIn("terkirim", resp.get_data(as_text=True))
         self.assertEqual(buka.return_value.sendmail.call_args[0][1], ["a@example.com"])
+
+    def test_email_tes_pilih_template(self):
+        from talentalab import pustaka
+        tmpl_dir = config.CONTENT_FILE.parent / "templates"
+        with mock.patch.object(config, "TEMPLATE_KONTEN_DIR", tmpl_dir):
+            doc = pustaka.muat("")
+            doc["subject"] = "Subjek Template Promo"
+            tid = pustaka.buat("Promo Desember", doc)
+            self.assertIn("Promo Desember", self.client.get("/pengaturan").get_data(as_text=True))
+            with mock.patch.object(pengaturan, "buka_smtp") as buka:
+                resp = self._post("/pengaturan/email-tes", {"tujuan": "a@example.com", "template": tid})
+                self.assertIn("Promo Desember", resp.get_data(as_text=True))
+                isi = buka.return_value.sendmail.call_args[0][2]
+                self.assertIn("Subjek Template Promo", isi)
+                buka.reset_mock()
+                resp = self._post("/pengaturan/email-tes", {"tujuan": "a@example.com", "template": "sudah-dihapus"})
+                self.assertIn("tidak ditemukan", resp.get_data(as_text=True))
+                buka.assert_not_called()
+
+    def test_halaman_preview_pilih_template(self):
+        from talentalab import pustaka
+        tmpl_dir = config.CONTENT_FILE.parent / "templates"
+        with mock.patch.object(config, "TEMPLATE_KONTEN_DIR", tmpl_dir):
+            tid = pustaka.buat("Promo Desember", pustaka.muat(""))
+            html = self.client.get("/pratinjau").get_data(as_text=True)
+            self.assertIn("Promo Desember", html)
+            self.assertIn('src="/preview"', html)
+            html = self.client.get(f"/pratinjau?template={tid}").get_data(as_text=True)
+            self.assertIn(f'src="/preview?template={tid}"', html)
+            # Bingkai email: subjek dan pengirim ikut tampil, satu baris toolbar dengan mode Desktop/Mobile
+            self.assertIn("pratinjau-meta", html)
+            self.assertIn("Subjek", html)
+            self.assertIn(f"&lt;{config.SMTP_FROM or config.SMTP_USER}&gt;", html)
+            self.assertIn('name="pratinjau-mode"', html)
+            # Template tidak dikenal kembali ke Utama, tidak masuk ke atribut src
+            html = self.client.get('/pratinjau?template="><script>').get_data(as_text=True)
+            self.assertIn('src="/preview"', html)
+            self.assertNotIn("<script>", html.split("pratinjau-iframe")[1][:200])
 
     def test_csrf(self):
         for url in ("/pengaturan", "/pengaturan/tes", "/pengaturan/email-tes"):

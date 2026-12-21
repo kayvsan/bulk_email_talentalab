@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+
+{% block title %}Preview Email · TalentaLab Bulk Email{% endblock %}
+{% block page_title %}Dashboard / Preview Email{% endblock %}
+
+{% block content %}
+{% set qs = '?template=' ~ template_id if template_id else '' %}
+<section id="section-pratinjau" class="section-block pratinjau-page">
+  <div class="konten-head">
+    <div>
+      <h2>Preview Email</h2>
+      <p>Tampilan email seperti yang diterima penerima, dengan contoh data.</p>
+    </div>
+  </div>
+
+  <div class="pratinjau-shell">
+    <div class="pratinjau-toolbar">
+      <label class="pratinjau-template">
+        <span>Template</span>
+        <select name="template" hx-get="/pratinjau" hx-target=".content" hx-select=".content" hx-swap="outerHTML"
+                hx-push-url="true" hx-trigger="change">
+          <option value="">Utama</option>
+          {% for t in daftar_template %}
+            <option value="{{ t.id }}" {{ 'selected' if t.id == template_id }}>{{ t.nama }}</option>
+          {% endfor %}
+        </select>
+      </label>
+
+      <div class="ops-tabs pratinjau-mode" role="radiogroup" aria-label="Lebar tampilan">
+        <label><input type="radio" name="pratinjau-mode" value="desktop" checked><span>Desktop</span></label>
+        <label><input type="radio" name="pratinjau-mode" value="mobile"><span>Mobile</span></label>
+      </div>
+
+      <a class="btn-mini pratinjau-tab" target="_blank" rel="noopener" href="/preview{{ qs }}">Buka di tab baru ↗</a>
+    </div>
+
+    {% if info_error %}
+      <div class="alert-box alert-error pratinjau-alert"><div class="alert-content"><b>Email belum bisa dibuat</b><div>{{ info_error }}</div></div></div>
+    {% else %}
+      <dl class="pratinjau-meta">
+        <div class="pratinjau-subjek"><dt>Subjek</dt><dd>{{ info.subjek }}</dd></div>
+        <div><dt>Dari</dt><dd>{{ info.dari_nama }}{% if info.dari_alamat %} <span class="pratinjau-alamat">&lt;{{ info.dari_alamat }}&gt;</span>{% endif %}</dd></div>
+        <div><dt>Kepada</dt><dd>Coach / Pengurus SSB <span class="pratinjau-alamat">· contoh data</span></dd></div>
+      </dl>
+    {% endif %}
+
+    <div class="pratinjau-canvas" id="pratinjau-canvas" data-mode="desktop">
+      <iframe id="pratinjau-iframe" src="/preview{{ qs }}" title="Preview Email" scrolling="no"></iframe>
+    </div>
+  </div>
+</section>
+{% endblock %}

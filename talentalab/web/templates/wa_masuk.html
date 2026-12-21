@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+
+{% block title %}Kotak Masuk WA · TalentaLab Bulk Email{% endblock %}
+{% block page_title %}Dashboard / Kotak Masuk WhatsApp{% endblock %}
+
+{% block content %}
+<section id="section-wa-masuk" class="section-block ops-page wa-page">
+  <div class="ops-head">
+    <h2>Kotak Masuk WhatsApp</h2>
+    <p>Balasan dari penerima blast WA. Hanya untuk melihat; balas lewat WhatsApp di HP. Pesan hanya tertangkap selama dashboard berjalan dan WhatsApp terhubung.</p>
+  </div>
+
+  <div id="pesan"></div>
+
+  {% if gw_error %}
+    <div class="alert-box alert-error"><div class="alert-content"><b>Gateway WhatsApp</b><div>{{ gw_error }}</div></div></div>
+  {% elif simulasi %}
+    <div class="alert-box alert-warn"><div class="alert-content"><b>Mode simulasi</b><div>Balasan tidak tertangkap. Set <code>WA_GATEWAY=neonize</code> di <code>.env</code> untuk WhatsApp sungguhan.</div></div></div>
+  {% endif %}
+
+  <div class="wa-inbox">
+    <div class="ops-card wa-inbox-list" hx-get="/partials/wa/masuk/daftar?nomor={{ nomor or '' }}"
+         hx-trigger="load, every 5s, refresh from:body">
+      <div class="empty">Memuat percakapan…</div>
+    </div>
+
+    <div class="ops-card wa-inbox-chat">
+      {% if nomor %}
+        <div class="wa-phone-head wa-chat-head">
+          <span class="wa-avatar">{{ (nama or '#')[:1] | upper }}</span>
+          <div>
+            <div class="wa-phone-name">{{ nama or nomor_tampil }}</div>
+            <div class="wa-phone-sub">{{ nomor_tampil }}</div>
+          </div>
+        </div>
+        <div id="wa-chat-isi" class="wa-chat-body" hx-get="/partials/wa/masuk/chat/{{ nomor }}"
+             hx-trigger="load, every 5s"
+             hx-on::before-swap="this._bawah = this.scrollHeight - this.scrollTop - this.clientHeight < 80 || !this._sudah"
+             hx-on::after-swap="if (this._bawah) this.scrollTop = this.scrollHeight; this._sudah = true">
+          <div class="wa-empty-bubble">Memuat pesan…</div>
+        </div>
+        <div class="wa-chat-foot">Hanya untuk melihat. Balas lewat WhatsApp di HP.</div>
+      {% else %}
+        <div class="wa-empty-bubble wa-inbox-kosong">Pilih percakapan di sebelah kiri.</div>
+      {% endif %}
+    </div>
+  </div>
+</section>
+{% endblock %}

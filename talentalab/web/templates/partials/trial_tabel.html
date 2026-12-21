@@ -1,0 +1,52 @@
+{% if rows %}
+  <table>
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>Nama</th>
+        <th>Nama SSB</th>
+        <th>Kota / Provinsi</th>
+        <th>Email</th>
+        <th>No. WA</th>
+        <th>Aksi</th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td class="mono">{{ loop.index }}</td>
+        <td><b class="contact-name">{{ r.nama or '—' }}</b></td>
+        <td>
+          {% if r.nama_ssb %}<span class="ssb-name">{{ r.nama_ssb }}</span>{% else %}<span class="cell-muted">—</span>{% endif %}
+        </td>
+        <td>
+          {% if r.kota or r.provinsi %}
+            <div class="cell-primary">{{ r.kota or '—' }}</div>
+            {% if r.provinsi %}<div class="cell-sub">{{ r.provinsi }}</div>{% endif %}
+          {% else %}
+            <span class="cell-muted">—</span>
+          {% endif %}
+        </td>
+        <td class="mono email-cell">{{ r.email or '—' }}</td>
+        <td class="mono">{% if r.wa %}{{ r.wa }}{% else %}<span class="cell-muted">—</span>{% endif %}</td>
+        <td class="action-cell">
+          <button type="button" class="btn-mini btn-mini-warn"
+                  hx-post="/api/ssb/{{ r.id }}/batal-trial" hx-target="#pesan"
+                  hx-prompt="Keluarkan {{ r.nama_ssb or r.email }} dari trial. Ganti sumber menjadi apa? (mis. instagram)">
+            Keluarkan
+          </button>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+{% elif error %}
+  <div class="alert-box alert-error">
+    <div class="alert-content">
+      <b>Gagal Memuat Data</b>
+      <div>{{ error }}</div>
+    </div>
+  </div>
+{% else %}
+  <div class="empty">Belum ada pengguna trial.</div>
+{% endif %}

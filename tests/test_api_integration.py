@@ -387,6 +387,37 @@ class ApiIntegrationTests(unittest.TestCase):
             stats_err = client.get("/partials/stats").get_data(as_text=True)
             self.assertIn("401", stats_err)
 
+    def test_sumber_trial_dan_keluarkan(self):
+        with (
+            mock.patch.object(config, "DATA_SOURCE", "api"),
+            mock.patch.object(config, "API_BASE_URL", self.base_url),
+            mock.patch.object(config, "API_KEY", VALID_KEY),
+        ):
+            excel.hapus_cache_api()
+            client = create_app().test_client()
+            self.assertEqual(client.get("/trial").status_code, 200)
+            self.assertIn("Belum ada pengguna trial", client.get("/partials/trial").get_data(as_text=True))
+            status_awal = self.state.records[0]["status"]
+
+            resp = client.post("/api/ssb/uuid-1/trial", headers=HTMX_HEADERS)
+            self.assertIn("trial", resp.get_data(as_text=True))
+            self.assertEqual(self.state.records[0]["sumber_data"], "trial")
+            self.assertEqual(self.state.records[0]["status"], status_awal)
+
+            nama = self.state.records[0]["nama_ssb"]
+            trial_html = client.get("/partials/trial").get_data(as_text=True)
+            self.assertIn(nama, trial_html)
+            self.assertEqual(trial_html.count("batal-trial"), 1)
+
+            # Sumber pengganti 'trial' atau kosong ditolak
+            client.post("/api/ssb/uuid-1/batal-trial", headers={**HTMX_HEADERS, "HX-Prompt": "Trial"})
+            client.post("/api/ssb/uuid-1/batal-trial", headers={**HTMX_HEADERS, "HX-Prompt": " "})
+            self.assertEqual(self.state.records[0]["sumber_data"], "trial")
+
+            client.post("/api/ssb/uuid-1/batal-trial", headers={**HTMX_HEADERS, "HX-Prompt": "instagram"})
+            self.assertEqual(self.state.records[0]["sumber_data"], "instagram")
+            self.assertIn("Belum ada pengguna trial", client.get("/partials/trial").get_data(as_text=True))
+
     def test_operational_reset_filter_and_ssb_crud(self):
         # Set uuid-1 -> fail, uuid-2 -> pending
         self.state.records[0]["status"] = "fail"

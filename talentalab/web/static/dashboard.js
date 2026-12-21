@@ -889,3 +889,68 @@ function ubahChannelJadwal(isiDefault = true) {
 function modalTerbuka() {
   return !!document.querySelector('dialog[open]');
 }
+
+// Halaman Preview Email: tinggi iframe mengikuti isi email (satu scroll saja) + mode Desktop/Mobile
+// Tidak memakai atribut onload di iframe: atribut itu tidak jalan saat htmx mengganti .content.
+function pasPratinjau(frame) {
+  try {
+    const doc = frame.contentDocument;
+    if (!doc || !doc.body) return;
+    frame.style.height = '0px'; // ukur ulang dari nol supaya bisa mengecil saat lebar berubah
+    frame.style.height = Math.max(doc.documentElement.scrollHeight, doc.body.scrollHeight) + 'px';
+  } catch (e) { /* bukan same-origin: biarkan tinggi bawaan */ }
+}
+
+function pantauPratinjau(frame) {
+  pasPratinjau(frame);
+  let doc;
+  try { doc = frame.contentDocument; } catch (e) { return; }
+  if (!doc || !doc.body || doc.body.dataset.dipantau) return;
+  doc.body.dataset.dipantau = '1';
+  // Isi email bisa bertambah tinggi setelah load (font web, gambar): ikuti terus
+  if (window.ResizeObserver) new ResizeObserver(() => pasPratinjau(frame)).observe(doc.body);
+  if (doc.fonts && doc.fonts.ready) doc.fonts.ready.then(() => pasPratinjau(frame));
+}
+
+// 'load' tidak bubble, tapi bisa ditangkap di fase capture: berlaku juga untuk iframe hasil swap htmx
+document.addEventListener('load', (evt) => {
+  if (evt.target && evt.target.id === 'pratinjau-iframe') pantauPratinjau(evt.target);
+}, true);
+
+// Jaga-jaga: iframe sudah selesai dimuat sebelum listener di atas sempat menangkapnya
+function cekPratinjau() {
+  const frame = document.getElementById('pratinjau-iframe');
+  if (!frame) return;
+  try {
+    if (frame.contentDocument && frame.contentDocument.readyState === 'complete' &&
+        frame.contentDocument.location.href !== 'about:blank') pantauPratinjau(frame);
+  } catch (e) { /* abaikan */ }
+}
+document.addEventListener('DOMContentLoaded', cekPratinjau);
+document.body && document.body.addEventListener('htmx:afterSettle', cekPratinjau);
+
+document.addEventListener('change', (evt) => {
+  const el = evt.target;
+  if (!el || el.name !== 'pratinjau-mode') return;
+  const canvas = document.getElementById('pratinjau-canvas');
+  const frame = document.getElementById('pratinjau-iframe');
+  if (!canvas || !frame) return;
+  canvas.dataset.mode = el.value;
+  setTimeout(() => pasPratinjau(frame), 260); // tunggu transisi lebar selesai
+});
+
+window.addEventListener('resize', () => {
+  const frame = document.getElementById('pratinjau-iframe');
+  if (frame) pasPratinjau(frame);
+});
+
+// ---------- Rolling template WA ----------
+function hitungRollingWa(list) {
+  var box = list.closest('.wa-rolling');
+  box.querySelector('.wa-rolling-n').textContent = list.querySelectorAll('input:checked').length;
+}
+function pilihRollingWa(btn, pilih) {
+  var list = btn.closest('.wa-rolling').querySelector('.wa-rolling-list');
+  list.querySelectorAll('input[type=checkbox]').forEach(function (c) { c.checked = pilih; });
+  hitungRollingWa(list);
+}

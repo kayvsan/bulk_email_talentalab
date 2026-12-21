@@ -1,0 +1,25 @@
+{% if error %}
+  <div class="alert-box alert-error">
+    <div class="alert-content"><b>Import gagal</b><div>{{ error }}</div></div>
+  </div>
+{% else %}
+  {% set n = hasil.baru | length + hasil.diperbarui | length %}
+  <div class="alert-box {{ 'alert-error' if not n else '' }}">
+    <div class="alert-content">
+      <b>{{ n }} template WA tersimpan</b>
+      <div>{{ hasil.baru | length }} baru, {{ hasil.diperbarui | length }} diperbarui{% if hasil.gagal %}, {{ hasil.gagal | length }} baris dilewati{% endif %}.</div>
+      {% if hasil.gagal %}
+        <ul>
+          {% for no, alasan in hasil.gagal %}<li>Baris {{ no }}: {{ alasan }}</li>{% endfor %}
+        </ul>
+      {% endif %}
+    </div>
+  </div>
+  {% if n %}
+    <div class="add-ssb-actions">
+      <button type="button" class="btn-engine btn-primary"
+              hx-get="/wa" hx-target=".content" hx-select=".content" hx-swap="outerHTML"
+              onclick="document.getElementById('modal-impor-wa').close()">Selesai, muat ulang daftar</button>
+    </div>
+  {% endif %}
+{% endif %}

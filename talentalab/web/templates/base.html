@@ -13,7 +13,7 @@
     document.documentElement.dataset.theme = t;
   })();
 </script>
-<link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css', v='4') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css', v='9') }}">
 </head>
 <body>
 <div class="layout">
@@ -56,6 +56,18 @@
         </a>
       </li>
 
+      <li class="nav-item {{ 'active' if active == 'wa_masuk' }}" data-page="wa_masuk">
+        <a href="{{ url_for('wa_masuk_page') }}" class="nav-link">
+          <span class="icon-circle" title="Kotak Masuk WA">
+            <svg viewBox="0 0 24 24"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"></polyline><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"></path></svg>
+            <!-- Atribut eksplisit: jangan mewarisi target/select/push-url milik .nav-menu -->
+            <span class="nav-badge-wrap" hx-get="/partials/wa/masuk/badge" hx-trigger="load, every 15s"
+                  hx-target="this" hx-select=".nav-badge-isi" hx-swap="innerHTML" hx-push-url="false"></span>
+          </span>
+          <span class="nav-label">Kotak Masuk</span>
+        </a>
+      </li>
+
       <li class="nav-item {{ 'active' if active == 'jadwal' }}" data-page="jadwal">
         <a href="{{ url_for('jadwal_page') }}" class="nav-link">
           <span class="icon-circle" title="Jadwal Otomatis">
@@ -71,6 +83,15 @@
             <svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
           </span>
           <span class="nav-label">Penerima</span>
+        </a>
+      </li>
+
+      <li class="nav-item {{ 'active' if active == 'trial' }}" data-page="trial">
+        <a href="{{ url_for('trial_page') }}" class="nav-link">
+          <span class="icon-circle" title="Pengguna Trial">
+            <svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><polyline points="16 11 18 13 22 9"></polyline></svg>
+          </span>
+          <span class="nav-label">Trial</span>
         </a>
       </li>
 
@@ -92,12 +113,12 @@
         </a>
       </li>
 
-      <li class="nav-item" data-ext="true">
-        <a href="/preview" target="_blank" class="nav-link" hx-boost="false">
+      <li class="nav-item {{ 'active' if active == 'pratinjau' }}" data-page="pratinjau">
+        <a href="{{ url_for('pratinjau_page') }}" class="nav-link">
           <span class="icon-circle" title="Preview Email">
             <svg viewBox="0 0 24 24"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>
           </span>
-          <span class="nav-label">Preview Email ↗</span>
+          <span class="nav-label">Preview Email</span>
         </a>
       </li>
     </ul>
@@ -174,6 +195,6 @@
   </div>
 </dialog>
 
-<script src="{{ url_for('static', filename='dashboard.js', v='4') }}"></script>
+<script src="{{ url_for('static', filename='dashboard.js', v='7') }}"></script>
 </body>
 </html>

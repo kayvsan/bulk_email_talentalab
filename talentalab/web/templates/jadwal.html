@@ -78,6 +78,9 @@
         <label class="field-group" id="jadwal-template-wa" hidden data-maks="{{ wa_maks_per_hari }}" data-jeda-min="{{ wa_jeda_min }}" data-jeda-max="{{ wa_jeda_max }}">
           <span>Template WA *</span>
           <select name="wa_template" id="jadwal-wa-template">
+            {% if daftar_wa_template | length >= 2 %}
+              <option value="*">Rolling semua template ({{ daftar_wa_template | length }}), ganti tiap penerima</option>
+            {% endif %}
             {% for t in daftar_wa_template %}
               <option value="{{ t.id }}">{{ t.nama }}</option>
             {% else %}

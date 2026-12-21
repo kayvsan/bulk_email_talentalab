@@ -12,9 +12,10 @@ from flask import Flask, Response, abort, make_response, redirect, render_templa
 
 from .. import api_client, config, content, csv_import, excel, pengaturan, pustaka, scheduler, wilayah
 from ..themes import LABEL_WARNA, TEMA, WARNA_CUSTOM, palet
-from ..email_builder import ConfigError, reload_templates, render_html
+from ..email_builder import ConfigError, info_preview, reload_templates, render_html
 from .runner import Runner, tail_log
 from ..wa import antrean as antrean_wa
+from ..wa import chat_wa
 from ..wa import lampiran as lampiran_wa
 from ..wa import nomor as nomor_wa
 from ..wa import pesan as pesan_wa
@@ -193,6 +194,23 @@ def create_app() -> Flask:
     def penerima():
         return page("penerima.html", "penerima", wilayah=wilayah.daftar())
 
+    @app.get("/trial")
+    def trial_page():
+        return page("trial.html", "trial")
+
+    @app.get("/partials/trial")
+    def partial_trial():
+        rows, error = excel.baca_penerima()
+        rows = [r for r in rows if (r.get("sumber") or "").strip().lower() == "trial"]
+        rows = _cari(rows, request.args.get("q", "").strip().lower())
+        return render_template(
+            "partials/trial_tabel.html",
+            rows=rows,
+            error=error,
+            data_source=config.DATA_SOURCE,
+            jalan=runner.berjalan(),
+        )
+
     @app.get("/jadwal")
     def jadwal_page():
         prov, kota, sumber = opsi_filter_api()
@@ -251,7 +269,7 @@ def create_app() -> Flask:
                 "berikutnya_teks": berikutnya_teks,
                 "durasi_menit": durasi_menit,
                 "channel": scheduler.channel_jadwal(it),
-                "template_nama": (template_wa.nama_template(it.get("wa_template", ""))
+                "template_nama": (template_wa.nama_untuk_jadwal(it.get("wa_template", ""))
                                   if scheduler.channel_jadwal(it) == "wa"
                                   else pustaka.nama_template(it.get("template", ""))),
             })
@@ -469,13 +487,7 @@ def create_app() -> Flask:
             error=error,
         )
 
-    @app.get("/partials/tabel")
-    def partial_tabel():
-        filt = request.args.get("status", "semua")
-        q = request.args.get("q", "").strip().lower()
-        rows, error = excel.baca_penerima()
-        if filt != "semua":
-            rows = [r for r in rows if excel.kategori(r["status"]) == filt]
+    def _cari(rows, q):
         if q:
             rows = [
                 r for r in rows
@@ -487,6 +499,16 @@ def create_app() -> Flask:
                 or q in r.get("sumber", "").lower()
                 or q in r.get("wa", "").lower()
             ]
+        return rows
+
+    @app.get("/partials/tabel")
+    def partial_tabel():
+        filt = request.args.get("status", "semua")
+        q = request.args.get("q", "").strip().lower()
+        rows, error = excel.baca_penerima()
+        if filt != "semua":
+            rows = [r for r in rows if excel.kategori(r["status"]) == filt]
+        rows = _cari(rows, q)
         return render_template(
             "partials/tabel.html",
             rows=rows,
@@ -700,6 +722,32 @@ def create_app() -> Flask:
         excel.hapus_cache_api()
         return pesan("Status SSB berhasil dikembalikan ke 'new'.", ok=True)
 
+    SUMBER_TRIAL = "trial"
+
+    def _ubah_sumber(ssb_id, sumber_baru, teks_ok):
+        if config.DATA_SOURCE != "api":
+            return pesan("Ubah sumber hanya tersedia untuk mode API.", ok=False)
+        if not sumber_baru:
+            return pesan("Sumber baru tidak boleh kosong.", ok=False)
+        try:
+            api_client.update_ssb(ssb_id, {"sumber_data": sumber_baru})
+        except (ValueError, api_client.ApiError) as e:
+            return pesan(str(e), ok=False)
+        excel.hapus_cache_api()
+        return pesan(teks_ok, ok=True)
+
+    @app.post("/api/ssb/<ssb_id>/trial")
+    def api_jadikan_trial(ssb_id):
+        return _ubah_sumber(ssb_id, SUMBER_TRIAL, "Sumber SSB diubah menjadi 'trial'.")
+
+    @app.post("/api/ssb/<ssb_id>/batal-trial")
+    def api_batal_trial(ssb_id):
+        # Sumber asli tidak tersimpan, jadi pengguna mengetik sumber pengganti (hx-prompt).
+        sumber = (request.headers.get("HX-Prompt") or request.form.get("sumber") or "").strip()
+        if sumber.lower() == SUMBER_TRIAL:
+            return pesan("Isi sumber selain 'trial'.", ok=False)
+        return _ubah_sumber(ssb_id, sumber, f"SSB dikeluarkan dari trial (sumber: '{sumber}').")
+
     @app.post("/api/ssb/<ssb_id>/email")
     def api_update_email(ssb_id):
         if config.DATA_SOURCE != "api":
@@ -863,12 +911,14 @@ def create_app() -> Flask:
     @app.post("/wa/kirim")
     def wa_kirim():
         mode = request.args.get("mode", "dry")
+        rolling = request.form.getlist("rolling") if request.form.get("mode_rolling") == "1" else None
         ok, teks = runner_wa.mulai_kirim(
             mode,
             teks=request.form.get("teks", ""),
             lampiran=request.form.get("lampiran", ""),
             batas=angka("batas"), jeda_min=angka("jeda_min"), jeda_max=angka("jeda_max"),
             template=request.form.get("template", ""),
+            rolling=rolling,
             **filter_wa(),
         )
         return pesan(teks, ok)
@@ -906,6 +956,27 @@ def create_app() -> Flask:
         resp.headers["HX-Location"] = json.dumps({"path": f"/wa?template={tid}&info=simpan", "target": ".content",
                                                   "select": ".content", "swap": "outerHTML"})
         return resp
+
+    @app.get("/wa/template/format.xlsx")
+    def wa_format_template():
+        return Response(
+            template_wa.buat_format_excel(),
+            mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": 'attachment; filename="format_template_wa.xlsx"'},
+        )
+
+    @app.post("/wa/template/import")
+    def wa_import_template():
+        f = request.files.get("file")
+        if f is None or not f.filename:
+            return render_template("partials/wa_impor_hasil.html", error="Pilih file Excel (.xlsx) dulu.")
+        if not f.filename.lower().endswith(".xlsx"):
+            return render_template("partials/wa_impor_hasil.html", error="Format file harus .xlsx.")
+        try:
+            hasil = template_wa.impor_excel(f.read(template_wa.MAKS_BYTE_IMPOR + 1))
+        except ConfigError as e:
+            return render_template("partials/wa_impor_hasil.html", error=str(e))
+        return render_template("partials/wa_impor_hasil.html", hasil=hasil)
 
     @app.post("/wa/template/<tid>/hapus")
     def wa_hapus_template(tid):
@@ -953,12 +1024,66 @@ def create_app() -> Flask:
             abort(404)
         return send_file(p, max_age=3600)
 
+    # ---------- Kotak masuk WA ----------
+
+    def nama_penerima() -> dict:
+        """nomor 628xx -> nama SSB/penerima, dari data penerima yang sama dengan blast."""
+        rows, _ = excel.baca_penerima()
+        hasil = {}
+        for r in rows:
+            n = nomor_wa.normalisasi(r.get("wa", ""))
+            if n and n not in hasil:
+                hasil[n] = r.get("nama_ssb") or r.get("nama") or ""
+        return hasil
+
+    def nomor_chat(nomor):
+        """Nomor dari URL -> 628xx jika valid dan termasuk penerima blast, selainnya None."""
+        n = nomor_wa.normalisasi(nomor)
+        return n if n and chat_wa.penerima_blast(n) else None
+
+    def render_chat(nomor):
+        return render_template(
+            "partials/wa_chat.html", nomor=nomor, pesan_list=chat_wa.percakapan(nomor),
+            format_html=pesan_wa.format_html)
+
+    @app.get("/wa/masuk")
+    def wa_masuk_page():
+        nomor = nomor_chat(request.args.get("nomor", "")) if request.args.get("nomor") else None
+        gw, gw_error = gateway_wa()
+        return page(
+            "wa_masuk.html", "wa_masuk",
+            nomor=nomor, nama=nama_penerima().get(nomor, "") if nomor else "",
+            nomor_tampil=nomor_wa.tampil(nomor or ""),
+            simulasi=gw is None or not gw.nyata, gw_error=gw_error,
+        )
+
+    @app.get("/partials/wa/masuk/daftar")
+    def partial_wa_masuk_daftar():
+        return render_template(
+            "partials/wa_masuk_daftar.html", daftar=chat_wa.daftar_percakapan(), nama=nama_penerima(),
+            aktif=request.args.get("nomor", ""), tampil=nomor_wa.tampil, hari_ini=date.today().isoformat())
+
+    @app.get("/partials/wa/masuk/badge")
+    def partial_wa_masuk_badge():
+        n = chat_wa.jumlah_belum_dibaca()
+        isi = f'<span class="nav-badge">{n if n < 100 else "99+"}</span>' if n else ""
+        return f'<span class="nav-badge-isi">{isi}</span>'
+
+    @app.get("/partials/wa/masuk/chat/<nomor>")
+    def partial_wa_chat(nomor):
+        n = nomor_chat(nomor)
+        if not n:
+            abort(404)
+        chat_wa.tandai_dibaca(n)
+        return render_chat(n)
+
     @app.get("/pengaturan")
     def pengaturan_page():
         return render_template(
             "pengaturan.html",
             active="pengaturan",
             data_file=sumber_label(),
+            daftar_template=pustaka.daftar(),
             smtp_user=config.SMTP_USER,
             tersimpan=request.args.get("tersimpan") == "1",
             # Password sengaja tidak ikut dikirim ke halaman
@@ -967,6 +1092,7 @@ def create_app() -> Flask:
                 "port": config.SMTP_PORT,
                 "user": config.SMTP_USER,
                 "nama": config.SENDER_NAME,
+                "dari": config.SMTP_FROM,
                 "ada_password": bool(config.SMTP_PASS),
             },
         )
@@ -995,10 +1121,30 @@ def create_app() -> Flask:
     def email_tes():
         tujuan = request.form.get("tujuan", "")
         try:
-            pengaturan.kirim_email_tes(tujuan)
+            tid = request.form.get("template", "").strip()
+            pengaturan.kirim_email_tes(tujuan, tid)
         except ConfigError as e:
             return pesan(str(e), ok=False)
-        return pesan(f"Email tes terkirim ke {tujuan.strip()}.", ok=True)
+        return pesan(f'Email tes (template "{pustaka.nama_template(tid)}") terkirim ke {tujuan.strip()}.', ok=True)
+
+    @app.get("/pratinjau")
+    def pratinjau_page():
+        tid = request.args.get("template", "").strip()
+        if tid and not any(t["id"] == tid for t in pustaka.daftar()):
+            tid = ""  # template sudah dihapus: tampilkan Utama
+        try:
+            info, info_error = info_preview(pustaka.pastikan_ada(tid)), None
+        except ConfigError as e:  # mis. WA_NUMBER belum diisi: iframe juga menampilkan error ini
+            info, info_error = {}, str(e)
+        return render_template(
+            "pratinjau.html",
+            active="pratinjau",
+            data_file=sumber_label(),
+            daftar_template=pustaka.daftar(),
+            template_id=tid,
+            info=info,
+            info_error=info_error,
+        )
 
     @app.get("/preview")
     def preview():

@@ -317,11 +317,12 @@ def buat_email(nama: str, email: str, nama_ssb: str = "", kota: str = "", provin
     footer_txt = _proses_txt(doc["footer"], tokens_raw)
 
     # 6. Susun Email MIME
-    domain = (config.SMTP_USER.split("@")[-1] if "@" in config.SMTP_USER else "talentalab.biz.id").strip() or "talentalab.biz.id"
+    pengirim = config.SMTP_FROM or config.SMTP_USER
+    domain = (pengirim.split("@")[-1] if "@" in pengirim else "talentalab.biz.id").strip() or "talentalab.biz.id"
 
     msg = MIMEMultipart("alternative")
     msg["Subject"] = subject_formatted
-    msg["From"] = formataddr((_bersihkan_header(config.SENDER_NAME), _bersihkan_header(config.SMTP_USER)))
+    msg["From"] = formataddr((_bersihkan_header(config.SENDER_NAME), _bersihkan_header(pengirim)))
     msg["To"] = _bersihkan_header(email)
     msg["Date"] = formatdate(localtime=True)
     msg["Message-ID"] = make_msgid(domain=domain)
@@ -335,6 +336,20 @@ def buat_email(nama: str, email: str, nama_ssb: str = "", kota: str = "", provin
     msg.attach(MIMEText(body_txt, "plain", "utf-8"))
     msg.attach(MIMEText(body_html, "html", "utf-8"))
     return msg
+
+
+def info_preview(path: Path | None = None) -> dict[str, str]:
+    """Header email contoh (subjek, nama & alamat pengirim) untuk bingkai halaman Preview Email."""
+    from email.header import decode_header, make_header
+    from email.utils import parseaddr
+
+    msg = buat_email("", "preview@example.com", path=path)
+    nama, alamat = parseaddr(str(make_header(decode_header(msg["From"] or ""))))
+    return {
+        "subjek": str(make_header(decode_header(msg["Subject"] or ""))),
+        "dari_nama": nama or config.SENDER_NAME,
+        "dari_alamat": alamat,
+    }
 
 
 def render_html(nama: str = "", tema: str | None = None, path: Path | None = None,

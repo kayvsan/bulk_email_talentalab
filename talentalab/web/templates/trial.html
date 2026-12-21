@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+
+{% block title %}Pengguna Trial · TalentaLab Bulk Email{% endblock %}
+{% block page_title %}Dashboard / Pengguna Trial{% endblock %}
+
+{% block content %}
+<section id="section-trial" class="section-block">
+  <div class="section-header">
+    <h2>Pengguna Trial</h2>
+  </div>
+  {% if data_source != 'api' %}
+    <div class="alert-box alert-error">
+      <div class="alert-content">
+        <b>Hanya untuk mode API</b>
+        <div>Sumber trial disimpan di Champion Marketing API. Ubah DATA_SOURCE ke <code>api</code> untuk memakai halaman ini.</div>
+      </div>
+    </div>
+  {% else %}
+    <p class="ssb-modal-sub">
+      SSB dengan sumber <b>trial</b>: yang sudah mencoba atau mau memakai produk. Tandai dari halaman
+      <a href="{{ url_for('penerima') }}">Penerima</a> lewat tombol <b>Sumber → trial</b>.
+    </p>
+    <form class="filters filters-trial" onsubmit="return false">
+      <input type="search" name="q" placeholder="Cari nama, SSB, kota, email, atau no. WA…"
+             hx-get="/partials/trial" hx-target="#tabel-trial" hx-include=".filters-trial"
+             hx-trigger="input changed delay:300ms, search">
+    </form>
+    <div id="pesan"></div>
+    <div id="tabel-trial" class="tablewrap tablewrap-full" hx-get="/partials/trial" hx-include=".filters-trial"
+         hx-trigger="load, every 10s, refresh from:body">
+    </div>
+  {% endif %}
+</section>
+{% endblock %}

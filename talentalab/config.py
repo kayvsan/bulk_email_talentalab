@@ -37,6 +37,7 @@ SMTP_HOST = os.getenv("SMTP_HOST", "smtp.gmail.com")
 SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
 SMTP_USER = os.getenv("SMTP_USER", "")
 SMTP_PASS = os.getenv("SMTP_PASS", "")           # Gmail: pakai App Password, bukan password biasa
+SMTP_FROM = os.getenv("SMTP_FROM", "").strip()   # Alamat di header From; kosong = sama dengan SMTP_USER
 SENDER_NAME = os.getenv("SENDER_NAME", "Tim TalentaLab")
 
 # ---------- Data penerima ----------
@@ -70,7 +71,7 @@ JADWAL_TELAT_MAKS_MENIT = int(os.getenv("JADWAL_TELAT_MAKS_MENIT", "60"))
 WEBSITE_URL = os.getenv("WEBSITE_URL", "https://talentalab.biz.id")
 WA_NUMBER = os.getenv("WA_NUMBER", "")                # 628123456789 atau 08123456789
 WA_TEXT = os.getenv("WA_TEXT", "Halo Tim TalentaLab, saya tertarik mengetahui lebih lanjut tentang aplikasi TalentaLab.")
-UNSUBSCRIBE_EMAIL = os.getenv("UNSUBSCRIBE_EMAIL", SMTP_USER)
+UNSUBSCRIBE_EMAIL = os.getenv("UNSUBSCRIBE_EMAIL", "").strip() or SMTP_FROM or SMTP_USER  # isi {unsub}
 EMAIL_SUBJECT = os.getenv("EMAIL_SUBJECT", "{nama}, kelola perkembangan pemain & tim SSB Anda dalam satu aplikasi")
 EMAIL_TEMPLATE_DIR = ROOT / "talentalab" / "email_templates"
 EMAIL_TEMPLATE = os.getenv("EMAIL_TEMPLATE", "promo")  # promo.html + promo.txt
@@ -103,3 +104,4 @@ WA_NOMOR_UJI = os.getenv("WA_NOMOR_UJI", "").strip()  # isian awal tombol "Kirim
 WA_LOG_FILE = RUNTIME_DIR / "kirim_wa.log"
 WA_STOP_FILE = RUNTIME_DIR / "STOP_WA"
 WA_STATUS_FILE = RUNTIME_DIR / "wa_status.json"
+WA_CHAT_FILE = RUNTIME_DIR / "wa_chat.sqlite3"     # kotak masuk WA (balasan penerima blast)

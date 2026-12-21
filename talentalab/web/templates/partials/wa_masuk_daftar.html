@@ -1,0 +1,26 @@
+<div class="ops-card-head"><h3>Percakapan</h3></div>
+{% if daftar %}
+  <ul class="wa-convo-list">
+    {% for c in daftar %}
+      {% set label = nama.get(c.nomor) or tampil(c.nomor) %}
+      <li>
+        <a href="/wa/masuk?nomor={{ c.nomor }}" class="wa-convo {{ 'is-active' if c.nomor == aktif }} {{ 'is-unread' if c.belum }}"
+           hx-get="/wa/masuk?nomor={{ c.nomor }}" hx-target=".content" hx-select=".content" hx-swap="outerHTML" hx-push-url="true">
+          <span class="wa-avatar">{{ label[:1] | upper }}</span>
+          <span class="wa-convo-main">
+            <span class="wa-convo-top">
+              <span class="wa-convo-name">{{ label }}</span>
+              <span class="wa-convo-time">{{ c.waktu[11:16] if c.waktu[:10] == hari_ini else c.waktu[8:10] ~ '/' ~ c.waktu[5:7] }}</span>
+            </span>
+            <span class="wa-convo-bottom">
+              <span class="wa-convo-snippet">{% if c.arah == 'keluar' %}Anda: {% endif %}{% if c.jenis in ('gambar', 'video', 'dokumen') %}[{{ c.jenis }}] {% endif %}{{ c.teks | truncate(70) }}</span>
+              {% if c.belum %}<span class="nav-badge">{{ c.belum }}</span>{% endif %}
+            </span>
+          </span>
+        </a>
+      </li>
+    {% endfor %}
+  </ul>
+{% else %}
+  <div class="empty">Belum ada balasan dari penerima blast.</div>
+{% endif %}

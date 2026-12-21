@@ -48,7 +48,37 @@
           <span>Nama template</span>
           <input type="text" name="nama_template" maxlength="60" value="{{ wa_tpl.nama }}" placeholder="mis. Promo Kota Batu">
         </label>
+        <div class="wa-impor-aksi">
+          <button type="button" class="btn-mini"
+                  onclick="var m=document.getElementById('modal-impor-wa'); m.querySelector('form').reset(); document.getElementById('impor-wa-hasil').innerHTML=''; m.showModal();">
+            Import dari Excel
+          </button>
+          <a href="/wa/template/format.xlsx" download hx-boost="false" class="btn-mini">Download format</a>
+        </div>
       </div>
+
+      {% if daftar_template | length >= 2 %}
+        <div class="wa-rolling">
+          <label class="wa-rolling-toggle">
+            <input type="checkbox" name="mode_rolling" value="1"
+                   onchange="this.closest('.wa-rolling').classList.toggle('aktif', this.checked)">
+            <span><b>Rolling template saat blast</b>: tiap penerima dapat template berikutnya secara bergiliran
+              (1, 2, 3, … lalu kembali ke 1). Isi editor di bawah tidak dipakai untuk blast.</span>
+          </label>
+          <div class="wa-rolling-isi">
+            <div class="wa-rolling-head">
+              <span><span class="wa-rolling-n">{{ daftar_template | length }}</span> dari {{ daftar_template | length }} template dipilih</span>
+              <button type="button" class="btn-mini" onclick="pilihRollingWa(this, true)">Pilih semua</button>
+              <button type="button" class="btn-mini" onclick="pilihRollingWa(this, false)">Kosongkan</button>
+            </div>
+            <div class="wa-rolling-list" onchange="hitungRollingWa(this)">
+              {% for t in daftar_template %}
+                <label><input type="checkbox" name="rolling" value="{{ t.id }}" checked> {{ t.nama }}</label>
+              {% endfor %}
+            </div>
+          </div>
+        </div>
+      {% endif %}
 
       <div class="wa-editor">
         <div class="wa-toolbar" role="toolbar" aria-label="Format teks">
@@ -191,4 +221,28 @@
     </div>
   </div>
 </section>
+<dialog id="modal-impor-wa" class="ssb-modal ssb-modal-lg"
+        onclick="if (event.target === this) this.close()">
+  <div class="ssb-modal-card">
+    <div class="ssb-modal-header">
+      <h3>Import Template WA dari Excel</h3>
+      <button type="button" class="ssb-modal-close" aria-label="Tutup"
+              onclick="document.getElementById('modal-impor-wa').close()">✕</button>
+    </div>
+    <p class="ssb-modal-sub">
+      File <code>.xlsx</code> dengan judul kolom <b>nama</b> dan <b>pesan</b> di baris pertama, satu template per baris
+      (maks 200 baris / 1 MB). Ganti baris di dalam sel dengan Alt+Enter. Boleh memakai
+      {% for k, label in token %}<code>{{ '{' ~ k ~ '}' }}</code>{{ ', ' if not loop.last }}{% endfor %}.
+      Nama yang sudah ada akan diperbarui isinya.
+      <a href="/wa/template/format.xlsx" download hx-boost="false">Download contoh format</a>.
+    </p>
+    <form class="import-upload-form" hx-post="/wa/template/import" hx-encoding="multipart/form-data"
+          hx-target="#impor-wa-hasil" hx-disabled-elt="find button">
+      <input type="file" name="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+             class="file-input" required>
+      <button type="submit" class="btn-engine btn-primary">Import</button>
+    </form>
+    <div id="impor-wa-hasil" class="import-hasil-wrap"></div>
+  </div>
+</dialog>
 {% endblock %}
