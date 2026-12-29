@@ -3088,6 +3088,7 @@ tr:hover td { background: var(--hover-soft); }
   border: 1px solid var(--line);
   border-radius: 8px;
 }
+.jadwal-num-grid[hidden] { display: none; }
 .jadwal-num-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

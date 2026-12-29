@@ -267,5 +267,86 @@ def ke_internal(item: dict) -> dict:
         "provinsi": str(item.get("provinsi") or "").strip(),
         "sumber": str(item.get("sumber_data") or "").strip(),
         "status": str(item.get("status") or "").strip(),
+        "status_wa": str(item.get("status_wa") or "").strip().lower(),
         "waktu": _format_waktu(item.get("waktu_terkirim")),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Trial (/api/v1/trials/) — pendaftar trial dari landing page
+# ---------------------------------------------------------------------------
+
+TRIAL_STATUSES = ("new", "pending", "contacted", "converted", "fail")
+
+
+def list_trials(
+    *,
+    base_url: str | None = None,
+    api_key: str | None = None,
+    timeout: int | None = None,
+    page_size: int = 500,
+    **filters,
+) -> list[dict]:
+    """Ambil semua pendaftar trial dari GET /api/v1/trials/ (mengikuti pagination `next`).
+
+    Filter yang didukung API: status, dapat_info_dari, search, ordering,
+    waktu_input_after, waktu_input_before.
+    """
+    params = {k: str(v) for k, v in filters.items() if v is not None and str(v).strip() != ""}
+    params["page_size"] = str(min(max(int(page_size), 1), 500))
+    next_url: str | None = f"/api/v1/trials/?{urlparse.urlencode(params)}"
+
+    items: list[dict] = []
+    for _ in range(_MAX_PAGES):
+        if not next_url:
+            break
+        data = _request("GET", next_url, base_url=base_url, api_key=api_key, timeout=timeout)
+        if isinstance(data, list):
+            items.extend(data)
+            break
+        results = data.get("results")
+        if isinstance(results, list):
+            items.extend(results)
+        next_url = data.get("next") or None
+    return items
+
+
+def update_trial_status(
+    trial_id: str,
+    status: str,
+    *,
+    base_url: str | None = None,
+    api_key: str | None = None,
+    timeout: int | None = None,
+) -> dict:
+    """Update status trial via PATCH /api/v1/trials/{trial_id}/."""
+    st = str(status or "").strip().lower()
+    if st not in TRIAL_STATUSES:
+        raise ValueError(f"Status trial tidak valid: {status!r}. Pilih: {', '.join(TRIAL_STATUSES)}")
+    return _request(
+        "PATCH",
+        f"/api/v1/trials/{trial_id}/",
+        {"status": st},
+        base_url=base_url,
+        api_key=api_key,
+        timeout=timeout,
+    )
+
+
+def trial_ke_internal(item: dict) -> dict:
+    """Konversi record trial dari API ke dict untuk tabel dashboard."""
+    depan = str(item.get("firstname") or "").strip()
+    belakang = str(item.get("lastname") or "").strip()
+    jumlah = item.get("jumlah_player")
+    return {
+        "id": str(item.get("id") or "").strip(),
+        "nama": " ".join(p for p in (depan, belakang) if p),
+        "nama_ssb": str(item.get("nama_ssb") or "").strip(),
+        "email": str(item.get("email") or "").strip(),
+        "telepon": str(item.get("nomor_telpon") or "").strip(),
+        "jumlah_player": jumlah if jumlah not in (None, "") else None,
+        "info_dari": str(item.get("dapat_info_dari") or "").strip(),
+        "status": str(item.get("status") or "").strip().lower(),
+        "waktu_input": _format_waktu(item.get("waktu_input_data")),
+        "waktu_terkirim": _format_waktu(item.get("waktu_terkirim")),
     }

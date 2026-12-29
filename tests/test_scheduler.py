@@ -1,8 +1,10 @@
 """Unit tests untuk talentalab.scheduler, route /jadwal, serta --batas dan --jeda-* di sender."""
 
+import smtplib
 import tempfile
 import threading
 import unittest
+from contextlib import ExitStack
 from datetime import date, datetime
 from http.server import HTTPServer
 from pathlib import Path
@@ -265,6 +267,123 @@ class SenderBatasJedaTests(unittest.TestCase):
                 sender.main(["--source", "api", "--batas", "5", "--jeda-min", "5", "--jeda-max", "5"])
             # 1 sudah terkirim hari ini, MAKS_PER_HARI=2 -> hanya kirim 1 email baru
             self.assertEqual(self.state.patch_log, [("uuid-1", "pending"), ("uuid-1", "contacted")])
+
+    def _env_kirim(self, fake_smtp, maks=10):
+        return (
+            mock.patch.object(config, "API_BASE_URL", self.base_url),
+            mock.patch.object(config, "API_KEY", VALID_KEY),
+            mock.patch.object(config, "WA_NUMBER", "628123456789"),
+            mock.patch.object(config, "SMTP_PASS", "fake-pass"),
+            mock.patch.object(config, "MAKS_PER_HARI", maks),
+            mock.patch.object(config, "PENDING_PATCH_FILE", Path(self._tmp.name) / "pending_patch.json"),
+            mock.patch.object(sender, "koneksi_smtp", return_value=fake_smtp),
+            mock.patch.object(sender, "jeda"),
+        )
+
+    def setUp_tmp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+
+    def test_kirim_trial_hanya_status_new(self):
+        self.setUp_tmp()
+        fake_smtp = mock.MagicMock()
+        with ExitStack() as st:
+            for cm in self._env_kirim(fake_smtp):
+                st.enter_context(cm)
+            # Dry-run: tidak ada PATCH sama sekali
+            sender.main(["--source", "api", "--target", "trial", "--dry-run"])
+            self.assertEqual(self.state.trial_patch_log, [])
+
+            sender.main(["--source", "api", "--target", "trial", "--jeda-min", "5", "--jeda-max", "5"])
+            # trial-1 (contacted) dilewati; trial-2 (new) dikirim
+            self.assertEqual(self.state.trial_patch_log, [("trial-2", "pending"), ("trial-2", "contacted")])
+            self.assertEqual(self.state.patch_log, [])  # data SSB tidak disentuh
+            fake_smtp.sendmail.assert_called_once()
+            self.assertEqual(fake_smtp.sendmail.call_args[0][1], ["budi@example.com"])
+
+    def test_kirim_trial_gagal_jadi_fail(self):
+        self.setUp_tmp()
+        fake_smtp = mock.MagicMock()
+        fake_smtp.sendmail.side_effect = smtplib.SMTPDataError(550, b"mailbox tidak ada")
+        with ExitStack() as st:
+            for cm in self._env_kirim(fake_smtp):
+                st.enter_context(cm)
+            sender.main(["--source", "api", "--target", "trial"])
+        self.assertEqual(self.state.trial_patch_log, [("trial-2", "pending"), ("trial-2", "fail")])
+
+    def test_kuota_harian_gabungan_ssb_dan_trial(self):
+        self.setUp_tmp()
+        fake_smtp = mock.MagicMock()
+        hari_ini = date.today().isoformat()
+        self.state.trials[0]["waktu_terkirim"] = f"{hari_ini}T08:00:00+07:00"  # trial contacted hari ini
+        with ExitStack() as st:
+            for cm in self._env_kirim(fake_smtp, maks=1):
+                st.enter_context(cm)
+            self.assertEqual(sender.sisa_kuota_hari_ini("api"), (0, 1))
+            # Kuota habis karena email trial -> SSB juga tidak dikirim
+            sender.main(["--source", "api"])
+            self.assertEqual(self.state.patch_log, [])
+
+    def test_retry_pending_patch_memakai_endpoint_sesuai_jenis(self):
+        self.setUp_tmp()
+        f = Path(self._tmp.name) / "pending_patch.json"
+        with (
+            mock.patch.object(config, "API_BASE_URL", self.base_url),
+            mock.patch.object(config, "API_KEY", VALID_KEY),
+        ):
+            sender._catat_pending_patch("trial-2", "contacted", "timeout", path=f, jenis="trial")
+            sender._catat_pending_patch("uuid-2", "contacted", "timeout", path=f)  # entri SSB
+            self.assertEqual(sender.ulangi_pending_patch(path=f), 2)
+        self.assertEqual(self.state.trial_patch_log, [("trial-2", "contacted")])
+        self.assertEqual(self.state.patch_log, [("uuid-2", "contacted")])
+        self.assertFalse(f.exists())
+
+
+class JadwalTargetTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.jfile = Path(self.tmp.name) / "jadwal.json"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_target_default_ssb_dan_trial_tanpa_filter(self):
+        lama = scheduler.validasi_jadwal(_sample_jadwal())
+        self.assertEqual(lama["target"], "ssb")
+        self.assertEqual(scheduler.target_jadwal({}), "ssb")
+        trial = scheduler.validasi_jadwal(_sample_jadwal(target="trial", sumber="ig"))
+        self.assertEqual((trial["target"], trial["provinsi"], trial["sumber"]), ("trial", "", ""))
+        with self.assertRaises(ConfigError):
+            scheduler.validasi_jadwal(_sample_jadwal(target="semua"))
+        with self.assertRaises(ConfigError):  # trial hanya lewat email
+            scheduler.validasi_jadwal(_sample_jadwal(target="trial", channel="wa", wa_template="x"))
+
+    def test_cek_meneruskan_target_ke_runner(self):
+        scheduler.simpan_jadwal(_sample_jadwal(target="trial"), path=self.jfile)
+        runner = _FakeRunner()
+        scheduler.cek(datetime(2026, 11, 30, 9, 0, 12), runner, path=self.jfile)
+        self.assertEqual(runner.calls[0]["target"], "trial")
+        self.assertEqual(runner.calls[0]["provinsi"], "")
+
+    def test_runner_email_menambah_argumen_target(self):
+        from talentalab.web.runner import Runner
+        d = Path(self.tmp.name)
+        with (
+            mock.patch.object(config, "DATA_SOURCE", "api"),
+            mock.patch.object(config, "RUNTIME_DIR", d),
+            mock.patch.object(config, "LOG_FILE", d / "kirim.log"),
+            mock.patch.object(config, "STOP_FILE", d / "STOP"),
+            mock.patch.object(excel, "excel_sedang_dibuka", return_value=False),
+            mock.patch("talentalab.web.runner.pustaka.muat"),
+            mock.patch("talentalab.web.runner.subprocess.Popen") as popen,
+        ):
+            ok, teks = Runner().mulai_kirim("dry", provinsi="Jawa Barat", target="trial")
+        self.assertTrue(ok)
+        args = popen.call_args[0][0]
+        self.assertIn("--target", args)
+        self.assertEqual(args[args.index("--target") + 1], "trial")
+        self.assertNotIn("--provinsi", args)
+        self.assertIn("penerima=trial", teks)
 
 
 if __name__ == "__main__":

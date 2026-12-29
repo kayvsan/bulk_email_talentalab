@@ -86,7 +86,36 @@ class _FakeApiState:
                 "waktu_terkirim": "2026-11-29T10:15:30Z",
             },
         ]
+        self.trials = [
+            {
+                "id": "trial-1",
+                "firstname": "Test",
+                "lastname": "Deploy",
+                "dapat_info_dari": "Postman smoke-test",
+                "nomor_telpon": "081234567890",
+                "nama_ssb": "SSB Smoke Test",
+                "jumlah_player": 20,
+                "email": "smoketest@example.com",
+                "status": "contacted",
+                "waktu_terkirim": "2026-12-01T07:42:13.714804+07:00",
+                "waktu_input_data": "2026-12-22T07:41:56.583028+07:00",
+            },
+            {
+                "id": "trial-2",
+                "firstname": "Budi",
+                "lastname": "",
+                "dapat_info_dari": "Instagram",
+                "nomor_telpon": "08111",
+                "nama_ssb": "SSB Garuda Muda",
+                "jumlah_player": None,
+                "email": "budi@example.com",
+                "status": "new",
+                "waktu_terkirim": None,
+                "waktu_input_data": "2026-12-21T10:00:00+07:00",
+            },
+        ]
         self.patch_log: list[tuple[str, str]] = []
+        self.trial_patch_log: list[tuple[str, str]] = []
         self.fail_next_patch_status: str | None = None
         self.transient_503_remaining: int = 0
 
@@ -121,6 +150,17 @@ def _make_handler(state: _FakeApiState, base_url_holder: dict):
             parsed = urlparse(self.path)
             path = parsed.path
             qs = parse_qs(parsed.query)
+
+            if path == "/api/v1/trials/":
+                items = list(state.trials)
+                if "status" in qs:
+                    items = [t for t in items if t["status"] == qs["status"][0]]
+                if "search" in qs:
+                    q = qs["search"][0].lower()
+                    kolom = ("firstname", "lastname", "nama_ssb", "email", "nomor_telpon")
+                    items = [t for t in items if any(q in (t.get(k) or "").lower() for k in kolom)]
+                self._send_json(200, {"count": len(items), "next": None, "previous": None, "results": items})
+                return
 
             if path == "/api/v1/ssb/":
                 items = list(state.records)
@@ -198,6 +238,21 @@ def _make_handler(state: _FakeApiState, base_url_holder: dict):
                 return
             parsed = urlparse(self.path)
             path = parsed.path
+            if path.startswith("/api/v1/trials/") and path.endswith("/"):
+                tid = path[len("/api/v1/trials/"):-1]
+                length = int(self.headers.get("Content-Length", "0"))
+                body = json.loads(self.rfile.read(length).decode("utf-8"))
+                if body.get("status") not in api_client.TRIAL_STATUSES:
+                    self._send_json(400, {"status": ["Invalid status"]})
+                    return
+                for t in state.trials:
+                    if t["id"] == tid:
+                        t.update(body)
+                        state.trial_patch_log.append((tid, body["status"]))
+                        self._send_json(200, t)
+                        return
+                self._send_json(404, {"detail": "Not found"})
+                return
             if not (path.startswith("/api/v1/ssb/") and path.endswith("/")):
                 self._send_json(404, {"detail": "Not found"})
                 return
@@ -395,19 +450,12 @@ class ApiIntegrationTests(unittest.TestCase):
         ):
             excel.hapus_cache_api()
             client = create_app().test_client()
-            self.assertEqual(client.get("/trial").status_code, 200)
-            self.assertIn("Belum ada pengguna trial", client.get("/partials/trial").get_data(as_text=True))
             status_awal = self.state.records[0]["status"]
 
             resp = client.post("/api/ssb/uuid-1/trial", headers=HTMX_HEADERS)
             self.assertIn("trial", resp.get_data(as_text=True))
             self.assertEqual(self.state.records[0]["sumber_data"], "trial")
             self.assertEqual(self.state.records[0]["status"], status_awal)
-
-            nama = self.state.records[0]["nama_ssb"]
-            trial_html = client.get("/partials/trial").get_data(as_text=True)
-            self.assertIn(nama, trial_html)
-            self.assertEqual(trial_html.count("batal-trial"), 1)
 
             # Sumber pengganti 'trial' atau kosong ditolak
             client.post("/api/ssb/uuid-1/batal-trial", headers={**HTMX_HEADERS, "HX-Prompt": "Trial"})
@@ -416,7 +464,80 @@ class ApiIntegrationTests(unittest.TestCase):
 
             client.post("/api/ssb/uuid-1/batal-trial", headers={**HTMX_HEADERS, "HX-Prompt": "instagram"})
             self.assertEqual(self.state.records[0]["sumber_data"], "instagram")
-            self.assertIn("Belum ada pengguna trial", client.get("/partials/trial").get_data(as_text=True))
+
+    def test_kolom_dan_filter_status_wa(self):
+        self.state.records[0]["status_wa"] = "contacted"
+        self.assertEqual(api_client.ke_internal(self.state.records[0])["status_wa"], "contacted")
+        self.assertEqual(api_client.ke_internal(self.state.records[1])["status_wa"], "")  # field tidak ada
+        with (
+            mock.patch.object(config, "DATA_SOURCE", "api"),
+            mock.patch.object(config, "API_BASE_URL", self.base_url),
+            mock.patch.object(config, "API_KEY", VALID_KEY),
+        ):
+            excel.hapus_cache_api()
+            client = create_app().test_client()
+            self.assertIn('name="status_wa"', client.get("/penerima").get_data(as_text=True))
+            html = client.get("/partials/tabel").get_data(as_text=True)
+            self.assertIn("Status WA", html)
+            html = client.get("/partials/tabel?status_wa=contacted").get_data(as_text=True)
+            self.assertIn("SSB Garuda Jaya", html)
+            self.assertNotIn("SSB Bintang Timur", html)
+            # Tanpa status_wa dianggap new
+            html = client.get("/partials/tabel?status_wa=new").get_data(as_text=True)
+            self.assertNotIn("SSB Garuda Jaya", html)
+            self.assertIn("SSB Bintang Timur", html)
+
+    def test_trial_mapping(self):
+        items = api_client.list_trials(base_url=self.base_url, api_key=VALID_KEY)
+        self.assertEqual(len(items), 2)
+        t = api_client.trial_ke_internal(items[0])
+        self.assertEqual(t["nama"], "Test Deploy")
+        self.assertEqual(t["telepon"], "081234567890")
+        self.assertEqual(t["jumlah_player"], 20)
+        self.assertEqual(t["waktu_input"], "2026-12-22 07:41:56")
+        self.assertEqual(api_client.trial_ke_internal(items[1])["nama"], "Budi")
+        with self.assertRaises(ValueError):
+            api_client.update_trial_status("trial-1", "bogus", base_url=self.base_url, api_key=VALID_KEY)
+
+    def test_halaman_trial_dari_api_trials(self):
+        with (
+            mock.patch.object(config, "DATA_SOURCE", "api"),
+            mock.patch.object(config, "API_BASE_URL", self.base_url),
+            mock.patch.object(config, "API_KEY", VALID_KEY),
+        ):
+            client = create_app().test_client()
+            self.assertEqual(client.get("/trial").status_code, 200)
+
+            html = client.get("/partials/trial").get_data(as_text=True)
+            self.assertIn("SSB Smoke Test", html)
+            self.assertIn("SSB Garuda Muda", html)
+            self.assertNotIn("Postman smoke-test", html)
+
+            html = client.get("/partials/trial?status=new").get_data(as_text=True)
+            self.assertNotIn("SSB Smoke Test", html)
+            self.assertIn("SSB Garuda Muda", html)
+
+            html = client.get("/partials/trial?q=smoke").get_data(as_text=True)
+            self.assertIn("SSB Smoke Test", html)
+            self.assertNotIn("SSB Garuda Muda", html)
+
+            self.assertIn("Belum ada pengguna trial",
+                          client.get("/partials/trial?q=tidakada").get_data(as_text=True))
+
+            resp = client.post("/api/trial/trial-2/status", data={"status": "converted"}, headers=HTMX_HEADERS)
+            self.assertIn("converted", resp.get_data(as_text=True))
+            self.assertEqual(self.state.trials[1]["status"], "converted")
+
+            client.post("/api/trial/trial-2/status", data={"status": "ngawur"}, headers=HTMX_HEADERS)
+            self.assertEqual(self.state.trials[1]["status"], "converted")
+
+        with (
+            mock.patch.object(config, "DATA_SOURCE", "api"),
+            mock.patch.object(config, "API_BASE_URL", self.base_url),
+            mock.patch.object(config, "API_KEY", "salah"),
+        ):
+            html = create_app().test_client().get("/partials/trial").get_data(as_text=True)
+            self.assertIn("401", html)
 
     def test_operational_reset_filter_and_ssb_crud(self):
         # Set uuid-1 -> fail, uuid-2 -> pending

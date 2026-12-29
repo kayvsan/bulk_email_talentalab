@@ -12,16 +12,25 @@
     <div class="alert-box alert-error">
       <div class="alert-content">
         <b>Hanya untuk mode API</b>
-        <div>Sumber trial disimpan di Champion Marketing API. Ubah DATA_SOURCE ke <code>api</code> untuk memakai halaman ini.</div>
+        <div>Data trial disimpan di Champion Marketing API. Ubah DATA_SOURCE ke <code>api</code> untuk memakai halaman ini.</div>
       </div>
     </div>
   {% else %}
     <p class="ssb-modal-sub">
-      SSB dengan sumber <b>trial</b>: yang sudah mencoba atau mau memakai produk. Tandai dari halaman
-      <a href="{{ url_for('penerima') }}">Penerima</a> lewat tombol <b>Sumber → trial</b>.
+      Pendaftar trial dari landing page (<code>/api/v1/trials/</code>), terbaru di atas.
+      Ubah status langsung dari kolom <b>Status</b>. Untuk kirim email terjadwal, buat jadwal di halaman
+      <a href="{{ url_for('jadwal_page') }}">Jadwal</a> dengan <b>Penerima: Pendaftar Trial</b>.
     </p>
     <form class="filters filters-trial" onsubmit="return false">
-      <input type="search" name="q" placeholder="Cari nama, SSB, kota, email, atau no. WA…"
+      <select name="status" hx-get="/partials/trial" hx-target="#tabel-trial" hx-include=".filters-trial" hx-trigger="change">
+        <option value="">Semua status</option>
+        <option value="new">New</option>
+        <option value="pending">Pending</option>
+        <option value="contacted">Contacted</option>
+        <option value="converted">Converted</option>
+        <option value="fail">Fail</option>
+      </select>
+      <input type="search" name="q" placeholder="Cari nama, SSB, email, atau no. telepon…"
              hx-get="/partials/trial" hx-target="#tabel-trial" hx-include=".filters-trial"
              hx-trigger="input changed delay:300ms, search">
     </form>

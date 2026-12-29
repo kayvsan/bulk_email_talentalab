@@ -65,6 +65,18 @@
           </div>
         </div>
 
+        <div class="field-group" id="jadwal-target">
+          <span>Penerima *</span>
+          <div class="jadwal-channel">
+            <label class="check-pill"><input type="radio" name="target" value="ssb" checked onchange="ubahTargetJadwal()"><span>SSB</span></label>
+            <label class="check-pill"><input type="radio" name="target" value="trial" onchange="ubahTargetJadwal()"><span>Pendaftar Trial</span></label>
+          </div>
+          <small class="cell-sub" id="jadwal-target-info" hidden>
+            Hanya email, ke pendaftar trial berstatus <b>new</b> (lalu jadi contacted).
+            Filter provinsi/kota/sumber tidak berlaku.
+          </small>
+        </div>
+
         <label class="field-group" id="jadwal-template-email" data-maks="{{ maks_per_hari }}" data-jeda-min="{{ jeda_min_default }}" data-jeda-max="{{ jeda_max_default }}">
           <span>Template Email *</span>
           <select name="template" id="jadwal-template">
@@ -127,7 +139,7 @@
 
         <div id="jadwal-estimasi" class="jadwal-estimasi"></div>
 
-        <div class="jadwal-num-grid">
+        <div class="jadwal-num-grid" id="jadwal-filter-ssb">
           <div class="field-group">
             <span>Provinsi</span>
             <select name="provinsi" id="jadwal-provinsi" data-cari aria-label="Filter provinsi">

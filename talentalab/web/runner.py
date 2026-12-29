@@ -58,6 +58,7 @@ class Runner:
         jeda_max: int | None = None,
         label: str | None = None,
         template: str = "",
+        target: str = "ssb",
     ):
         if self.berjalan():
             return False, "Pengiriman masih berjalan."
@@ -77,6 +78,12 @@ class Runner:
         args = [sys.executable, "-u", str(CLI_SCRIPT), "--source", config.DATA_SOURCE]
         if mode == "dry":
             args.append("--dry-run")
+        trial = target == "trial"
+        if trial:
+            if config.DATA_SOURCE != "api":
+                return False, "Kirim ke pendaftar trial hanya tersedia untuk mode API."
+            provinsi = kota = sumber = ""  # filter ini tidak berlaku untuk data trial
+            args += ["--target", "trial"]
         if config.DATA_SOURCE == "api":
             if provinsi and provinsi.strip():
                 args += ["--provinsi", provinsi.strip()]
@@ -100,6 +107,8 @@ class Runner:
         else:
             judul = "DRY-RUN" if mode == "dry" else "KIRIM SUNGGUHAN"
         filter_parts = [f"{k}={v.strip()}" for k, v in (("provinsi", provinsi), ("kota", kota), ("sumber", sumber)) if v and v.strip()]
+        if trial:
+            filter_parts.insert(0, "penerima=trial")
         filter_info = f" [{', '.join(filter_parts)}]" if filter_parts else ""
         opsi_parts = []
         if batas is not None:

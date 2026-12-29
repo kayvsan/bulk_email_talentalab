@@ -5,10 +5,11 @@
         <th>#</th>
         <th>Nama</th>
         <th>Nama SSB</th>
-        <th>Kota / Provinsi</th>
+        <th>Pemain</th>
         <th>Email</th>
-        <th>No. WA</th>
-        <th>Aksi</th>
+        <th>No. Telepon</th>
+        <th>Daftar</th>
+        <th>Status</th>
       </tr>
     </thead>
     <tbody>
@@ -19,22 +20,23 @@
         <td>
           {% if r.nama_ssb %}<span class="ssb-name">{{ r.nama_ssb }}</span>{% else %}<span class="cell-muted">—</span>{% endif %}
         </td>
-        <td>
-          {% if r.kota or r.provinsi %}
-            <div class="cell-primary">{{ r.kota or '—' }}</div>
-            {% if r.provinsi %}<div class="cell-sub">{{ r.provinsi }}</div>{% endif %}
-          {% else %}
-            <span class="cell-muted">—</span>
-          {% endif %}
-        </td>
+        <td class="mono">{% if r.jumlah_player is not none %}{{ r.jumlah_player }}{% else %}<span class="cell-muted">—</span>{% endif %}</td>
         <td class="mono email-cell">{{ r.email or '—' }}</td>
-        <td class="mono">{% if r.wa %}{{ r.wa }}{% else %}<span class="cell-muted">—</span>{% endif %}</td>
+        <td class="mono">{% if r.telepon %}{{ r.telepon }}{% else %}<span class="cell-muted">—</span>{% endif %}</td>
+        <td>
+          <div class="cell-primary mono">{{ r.waktu_input or '—' }}</div>
+          {% if r.waktu_terkirim %}<div class="cell-sub">Dihubungi {{ r.waktu_terkirim }}</div>{% endif %}
+        </td>
         <td class="action-cell">
-          <button type="button" class="btn-mini btn-mini-warn"
-                  hx-post="/api/ssb/{{ r.id }}/batal-trial" hx-target="#pesan"
-                  hx-prompt="Keluarkan {{ r.nama_ssb or r.email }} dari trial. Ganti sumber menjadi apa? (mis. instagram)">
-            Keluarkan
-          </button>
+          <select name="status" aria-label="Status trial {{ r.nama or r.email }}"
+                  hx-post="/api/trial/{{ r.id }}/status" hx-target="#pesan" hx-trigger="change" hx-include="unset">
+            {% for s in statuses %}
+              <option value="{{ s }}" {{ 'selected' if s == r.status }}>{{ s | capitalize }}</option>
+            {% endfor %}
+            {% if r.status and r.status not in statuses %}
+              <option value="{{ r.status }}" selected disabled>{{ r.status }}</option>
+            {% endif %}
+          </select>
         </td>
       </tr>
     {% endfor %}

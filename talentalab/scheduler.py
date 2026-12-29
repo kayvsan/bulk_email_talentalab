@@ -20,6 +20,7 @@ from .config import ConfigError
 
 NAMA_HARI = ("Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min")
 CHANNEL = ("email", "wa")
+TARGET = ("ssb", "trial")
 _JAM_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 _LOCK = threading.Lock()
 
@@ -60,6 +61,11 @@ def maks_per_hari(channel: str = "email") -> int:
 def channel_jadwal(it: dict[str, Any]) -> str:
     """Jadwal lama tanpa field channel dianggap email."""
     return "wa" if it.get("channel") == "wa" else "email"
+
+
+def target_jadwal(it: dict[str, Any]) -> str:
+    """Jadwal lama tanpa field target dianggap menargetkan SSB."""
+    return "trial" if it.get("target") == "trial" else "ssb"
 
 
 def muat(path: Path | None = None) -> list[dict[str, Any]]:
@@ -120,9 +126,17 @@ def validasi_jadwal(data: dict[str, Any]) -> dict[str, Any]:
     if not (5 <= jeda_min <= jeda_max <= 3600):
         raise ConfigError("Jeda harus memenuhi 5 ≤ min ≤ maks ≤ 3600 detik.")
 
+    target = str(data.get("target") or "ssb").strip().lower()
+    if target not in TARGET:
+        raise ConfigError("Penerima jadwal harus ssb atau trial.")
+    if target == "trial" and channel != "email":
+        raise ConfigError("Pendaftar trial hanya bisa dijadwalkan lewat email, bukan WhatsApp.")
+
     provinsi = str(data.get("provinsi") or "").strip()
     kota = str(data.get("kota") or "").strip()
     sumber = str(data.get("sumber") or "").strip()
+    if target == "trial":
+        provinsi = kota = sumber = ""  # data trial tidak punya provinsi/kota/sumber
     for lbl, val in (("Provinsi", provinsi), ("Kota/Kab", kota), ("Sumber", sumber)):
         if len(val) > 100:
             raise ConfigError(f"{lbl} maksimal 100 karakter.")
@@ -151,6 +165,7 @@ def validasi_jadwal(data: dict[str, Any]) -> dict[str, Any]:
         "sumber": sumber,
         "template": template,
         "channel": channel,
+        "target": target,
         "wa_template": wa_template if channel == "wa" else "",
     }
 
@@ -346,6 +361,7 @@ def _mulai_jadwal_email(it: dict[str, Any], runner):
         jeda_max=int(it.get("jeda_max", config.JEDA_MAX)),
         label=it.get("nama", ""),
         template=it.get("template", ""),
+        target=target_jadwal(it),
     )
 
 

@@ -83,7 +83,9 @@
               {% if j.provinsi %}{% set _ = filters.append('prov: ' ~ j.provinsi) %}{% endif %}
               {% if j.kota %}{% set _ = filters.append('kota: ' ~ j.kota) %}{% endif %}
               {% if j.sumber %}{% set _ = filters.append('sumber: ' ~ j.sumber) %}{% endif %}
-              {% if filters %}
+              {% if j.target == 'trial' %}
+                <span class="cf-badge badge-purple">Pendaftar Trial</span>
+              {% elif filters %}
                 <span class="source-tag">{{ filters | join(' · ') }}</span>
               {% else %}
                 <span class="cell-muted">Semua</span>

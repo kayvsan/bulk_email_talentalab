@@ -200,16 +200,35 @@ def create_app() -> Flask:
 
     @app.get("/partials/trial")
     def partial_trial():
-        rows, error = excel.baca_penerima()
-        rows = [r for r in rows if (r.get("sumber") or "").strip().lower() == "trial"]
-        rows = _cari(rows, request.args.get("q", "").strip().lower())
+        rows, error = [], None
+        if config.DATA_SOURCE == "api":
+            status = request.args.get("status", "").strip().lower()
+            filters = {
+                "search": request.args.get("q", "").strip(),
+                "status": status if status in api_client.TRIAL_STATUSES else "",
+                "ordering": "-waktu_input_data",
+            }
+            try:
+                rows = [api_client.trial_ke_internal(t) for t in api_client.list_trials(**filters)]
+            except api_client.ApiError as e:
+                error = str(e)
         return render_template(
             "partials/trial_tabel.html",
             rows=rows,
             error=error,
-            data_source=config.DATA_SOURCE,
-            jalan=runner.berjalan(),
+            statuses=api_client.TRIAL_STATUSES,
         )
+
+    @app.post("/api/trial/<trial_id>/status")
+    def api_trial_status(trial_id):
+        if config.DATA_SOURCE != "api":
+            return pesan("Data trial hanya tersedia untuk mode API.", ok=False)
+        status = (request.form.get("status") or "").strip().lower()
+        try:
+            api_client.update_trial_status(trial_id, status)
+        except (ValueError, api_client.ApiError) as e:
+            return pesan(str(e), ok=False)
+        return pesan(f"Status trial diubah menjadi '{status}'.", ok=True)
 
     @app.get("/jadwal")
     def jadwal_page():
@@ -269,6 +288,7 @@ def create_app() -> Flask:
                 "berikutnya_teks": berikutnya_teks,
                 "durasi_menit": durasi_menit,
                 "channel": scheduler.channel_jadwal(it),
+                "target": scheduler.target_jadwal(it),
                 "template_nama": (template_wa.nama_untuk_jadwal(it.get("wa_template", ""))
                                   if scheduler.channel_jadwal(it) == "wa"
                                   else pustaka.nama_template(it.get("template", ""))),
@@ -304,6 +324,7 @@ def create_app() -> Flask:
             "sumber": request.form.get("sumber", ""),
             "template": request.form.get("template", ""),
             "channel": request.form.get("channel", "email"),
+            "target": request.form.get("target", "ssb"),
             "wa_template": request.form.get("wa_template", ""),
         }
         try:
@@ -508,6 +529,9 @@ def create_app() -> Flask:
         rows, error = excel.baca_penerima()
         if filt != "semua":
             rows = [r for r in rows if excel.kategori(r["status"]) == filt]
+        filt_wa = request.args.get("status_wa", "semua")
+        if config.DATA_SOURCE == "api" and filt_wa != "semua":
+            rows = [r for r in rows if (r.get("status_wa") or "new") == filt_wa]
         rows = _cari(rows, q)
         return render_template(
             "partials/tabel.html",

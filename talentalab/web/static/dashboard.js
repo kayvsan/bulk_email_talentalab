@@ -128,6 +128,13 @@ document.addEventListener('htmx:afterSwap', (evt) => {
   if (el) el.scrollTop = _logScroll === null ? el.scrollHeight : _logScroll;
 });
 
+// ================= TRIAL: jangan ganti tabel saat dropdown status terbuka =================
+// Tanpa ini, polling tabel menutup dropdown yang sedang dipakai; putaran berikutnya memuat ulang.
+document.addEventListener('htmx:beforeSwap', (evt) => {
+  const t = evt.detail.target;
+  if (t && t.id === 'tabel-trial' && t.querySelector('.cselect.open')) evt.detail.shouldSwap = false;
+});
+
 // Handle browser back / forward navigation
 window.addEventListener('popstate', () => {
   setTimeout(syncNav, 50);
@@ -791,6 +798,9 @@ function bukaModalJadwal(btn) {
     const selWa = document.getElementById('jadwal-wa-template');
     if (selWa && j.wa_template) { selWa.value = j.wa_template; selWa._sinkron?.(); }
     ubahChannelJadwal(false);
+    const tg = j.target === 'trial' ? 'trial' : 'ssb';
+    form.querySelector(`input[name="target"][value="${tg}"]`).checked = true;
+    ubahTargetJadwal();
     const hariSet = new Set((j.hari || []).map(Number));
     form.querySelectorAll('input[name="hari"]').forEach((cb) => {
       cb.checked = hariSet.has(parseInt(cb.value, 10));
@@ -803,6 +813,7 @@ function bukaModalJadwal(btn) {
     document.getElementById('jadwal-aktif').value = 'true';
     pilihHariJadwal('kerja');
     ubahChannelJadwal();
+    ubahTargetJadwal();
   }
   updateEstimasiJadwal();
   modal.showModal();
@@ -872,6 +883,16 @@ function ubahChannelJadwal(isiDefault = true) {
   const blokWa = document.getElementById('jadwal-template-wa');
   blokEmail.hidden = wa;
   blokWa.hidden = !wa;
+  // Pendaftar trial hanya lewat email: pilihan Penerima disembunyikan untuk WhatsApp (kembali ke SSB).
+  const blokTarget = document.getElementById('jadwal-target');
+  if (blokTarget) {
+    blokTarget.hidden = wa;
+    if (wa) {
+      const ssb = form.querySelector('input[name="target"][value="ssb"]');
+      if (ssb) ssb.checked = true;
+      ubahTargetJadwal();
+    }
+  }
   const aktif = wa ? blokWa : blokEmail;
   const jumlah = document.getElementById('jadwal-jumlah');
   jumlah.max = aktif.dataset.maks;
@@ -882,6 +903,17 @@ function ubahChannelJadwal(isiDefault = true) {
     document.getElementById('jadwal-jeda-max').value = aktif.dataset.jedaMax;
   }
   updateEstimasiJadwal();
+}
+
+// Penerima jadwal: SSB (pakai filter provinsi/kota/sumber) atau pendaftar trial (tanpa filter).
+function ubahTargetJadwal() {
+  const form = document.getElementById('form-jadwal');
+  if (!form) return;
+  const trial = form.querySelector('input[name="target"]:checked')?.value === 'trial';
+  const filter = document.getElementById('jadwal-filter-ssb');
+  const info = document.getElementById('jadwal-target-info');
+  if (filter) filter.hidden = trial;
+  if (info) info.hidden = !trial;
 }
 
 // Dipakai filter hx-trigger: jangan polling saat dialog konfirmasi terbuka.

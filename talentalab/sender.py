@@ -60,11 +60,26 @@ def sisa_kuota_hari_ini(source: str, path: Path | None = None) -> tuple[int, int
     if src == "api":
         items = api_client.list_ssb(status="contacted")
         rows = [api_client.ke_internal(it) for it in items if isinstance(it, dict)]
-        sudah = excel.ringkasan(rows, source="api")["hari_ini"]
+        sudah = excel.ringkasan(rows, source="api")["hari_ini"] + trial_terkirim_hari_ini()
     else:
         rows, _ = excel.baca_penerima(path=path, source=src)
         sudah = excel.ringkasan(rows, source=src)["hari_ini"]
     return max(0, config.MAKS_PER_HARI - sudah), sudah
+
+
+def trial_terkirim_hari_ini() -> int:
+    """Jumlah pendaftar trial yang di-email hari ini (status contacted, waktu_terkirim hari ini).
+
+    Kuota SMTP dipakai bersama dengan SSB. Kalau endpoint trial tidak bisa dibaca, dihitung 0
+    supaya pengiriman SSB tidak ikut terhenti.
+    """
+    hari = datetime.now().date().isoformat()
+    try:
+        items = api_client.list_trials(status="contacted")
+    except api_client.ApiError as e:
+        log(f"PERINGATAN: Gagal membaca data trial untuk hitung kuota: {e}")
+        return 0
+    return sum(1 for it in items if isinstance(it, dict) and str(it.get("waktu_terkirim") or "")[:10] == hari)
 
 
 # ---------------- Stop dari dashboard ----------------
@@ -182,7 +197,12 @@ def simpan(wb, path):
 
 # ---------------- Alur API (Champion Marketing) ----------------
 
-def _catat_pending_patch(ssb_id: str, status: str, error: str, path: Path | None = None):
+def _fungsi_update(jenis: str):
+    """Fungsi PATCH status sesuai jenis data: 'trial' -> /trials/, selain itu -> /ssb/."""
+    return api_client.update_trial_status if jenis == "trial" else api_client.update_status
+
+
+def _catat_pending_patch(ssb_id: str, status: str, error: str, path: Path | None = None, jenis: str = "ssb"):
     """Catat PATCH yang gagal ke runtime/pending_patch.json agar bisa diulang tanpa kirim ulang email."""
     p = path or config.PENDING_PATCH_FILE
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -197,6 +217,7 @@ def _catat_pending_patch(ssb_id: str, status: str, error: str, path: Path | None
     # Update entry kalau ssb_id sudah ada, atau tambah baru
     entry = {
         "id": ssb_id,
+        "jenis": jenis,
         "status": status,
         "error": str(error)[:200],
         "waktu": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -228,7 +249,7 @@ def ulangi_pending_patch(path: Path | None = None) -> int:
         if not ssb_id or not status:
             continue
         try:
-            api_client.update_status(ssb_id, status)
+            _fungsi_update(it.get("jenis", "ssb"))(ssb_id, status)
             berhasil += 1
             log(f"[RETRY PATCH] Berhasil update {ssb_id} -> {status}")
         except Exception as e:
@@ -266,6 +287,120 @@ def susun_antrean_api(items: list[dict], izinkan_duplikat: bool, target_statuses
         row["email"] = email
         antrean.append(row)
     return antrean[:config.MAKS_PER_HARI]
+
+
+def _kirim_antrean(antrean: list[dict], dry_run: bool, jeda_min, jeda_max, jenis: str = "ssb"):
+    """Kirim email ke antrean dan PATCH status (pending -> contacted/fail) di API.
+
+    jenis 'ssb' memakai /api/v1/ssb/, 'trial' memakai /api/v1/trials/.
+    """
+    update = _fungsi_update(jenis)
+    total = len(antrean)
+    server = None if dry_run else koneksi_smtp()
+    sukses = gagal = 0
+    sedang_pending_id: str | None = None
+
+    def _kembalikan_pending():
+        nonlocal sedang_pending_id
+        if sedang_pending_id:
+            sid = sedang_pending_id
+            sedang_pending_id = None
+            try:
+                update(sid, "new")
+                log(f"Status {sid} dikembalikan ke 'new'.")
+            except Exception as e:
+                log(f"PERINGATAN: Gagal mengembalikan status {sid} ke 'new': {e}")
+
+    try:
+        for i, row in enumerate(antrean, 1):
+            if diminta_stop():
+                log("Dihentikan dari dashboard. Progres sudah tersimpan.")
+                break
+
+            ssb_id = row["id"]
+            email = row["email"]
+            nama = row["nama"]
+            nama_ssb = row["nama_ssb"]
+            kota = row["kota"]
+            provinsi = row["provinsi"]
+            sumber = row["sumber"]
+
+            if dry_run:
+                try:
+                    msg = buat_email(nama, email, nama_ssb=nama_ssb, kota=kota, provinsi=provinsi, sumber=sumber)
+                    log(f"({i}/{total}) [SIMULASI] -> {email} ({nama_ssb or 'SSB'}) | {msg['Subject']}")
+                    sukses += 1
+                except Exception as e:
+                    log(f"({i}/{total}) [SIMULASI GAGAL] -> {email}: {e}")
+                    gagal += 1
+            else:
+                # 1. Tandai pending sebelum kirim untuk mencegah kirim dobel
+                try:
+                    update(ssb_id, "pending")
+                    sedang_pending_id = ssb_id
+                except Exception as e:
+                    log(f"({i}/{total}) GAGAL PATCH pending -> {email} ({ssb_id}): {e}")
+                    gagal += 1
+                    continue
+
+                # Cek stop tepat sebelum kirim SMTP
+                if diminta_stop():
+                    _kembalikan_pending()
+                    log("Dihentikan dari dashboard. Progres sudah tersimpan.")
+                    break
+
+                # 2. Kirim email via SMTP
+                try:
+                    msg = buat_email(nama, email, nama_ssb=nama_ssb, kota=kota, provinsi=provinsi, sumber=sumber)
+                    try:
+                        server.sendmail(config.SMTP_USER, [email], msg.as_string())
+                    except smtplib.SMTPServerDisconnected:
+                        log("Koneksi terputus, menyambung ulang...")
+                        server = koneksi_smtp()
+                        server.sendmail(config.SMTP_USER, [email], msg.as_string())
+                    sedang_pending_id = None  # Email sudah terkirim, jangan revert ke new
+                    log(f"({i}/{total}) TERKIRIM -> {email} ({nama_ssb or 'SSB'})")
+                    sukses += 1
+
+                    # 3a. Update status -> contacted
+                    try:
+                        update(ssb_id, "contacted")
+                    except Exception as pe:
+                        log(f"   PERINGATAN: Email terkirim, tapi gagal PATCH contacted ({ssb_id}): {pe}")
+                        _catat_pending_patch(ssb_id, "contacted", str(pe), jenis=jenis)
+                except KeyboardInterrupt:
+                    raise
+                except Exception as e:
+                    if _is_quota_or_rate_limit(e):
+                        _kembalikan_pending()
+                        log(f"({i}/{total}) KUOTA SMTP HABIS / RATE LIMIT: {e}. "
+                            "Status dikembalikan ke 'new' dan pengiriman dihentikan.")
+                        break
+                    sedang_pending_id = None
+                    log(f"({i}/{total}) GAGAL -> {email}: {e}")
+                    gagal += 1
+                    # 3b. Update status -> fail
+                    try:
+                        update(ssb_id, "fail")
+                    except Exception as pe:
+                        log(f"   PERINGATAN: Gagal PATCH fail ({ssb_id}): {pe}")
+                        _catat_pending_patch(ssb_id, "fail", str(pe), jenis=jenis)
+
+            if i < total:
+                detik = _jeda_acak(jeda_min, jeda_max)
+                log(f"   jeda {detik} detik...")
+                if not dry_run:
+                    jeda(detik)
+    except KeyboardInterrupt:
+        _kembalikan_pending()
+        log("Dihentikan oleh pengguna. Progres sudah tersimpan.")
+    finally:
+        _kembalikan_pending()
+        if server:
+            server.quit()
+        excel.hapus_cache_api()
+
+    log(f"Selesai. Terkirim: {sukses} | Gagal: {gagal}")
 
 
 def kirim_semua_api(
@@ -326,111 +461,56 @@ def kirim_semua_api(
         log("Tidak ada email baru dalam antrean API.")
         return
 
-    server = None if dry_run else koneksi_smtp()
-    sukses = gagal = 0
-    sedang_pending_id: str | None = None
+    _kirim_antrean(antrean, dry_run, jeda_min, jeda_max, jenis="ssb")
 
-    def _kembalikan_pending():
-        nonlocal sedang_pending_id
-        if sedang_pending_id:
-            sid = sedang_pending_id
-            sedang_pending_id = None
-            try:
-                api_client.update_status(sid, "new")
-                log(f"Status {sid} dikembalikan ke 'new'.")
-            except Exception as e:
-                log(f"PERINGATAN: Gagal mengembalikan status {sid} ke 'new': {e}")
 
-    try:
-        for i, row in enumerate(antrean, 1):
-            if diminta_stop():
-                log("Dihentikan dari dashboard. Progres sudah tersimpan.")
-                break
+def susun_antrean_trial(items: list[dict], izinkan_duplikat: bool) -> list[dict]:
+    """Antrean email trial: hanya status 'new' dengan email valid, tanpa duplikat."""
+    antrean, sudah_ada = [], set()
+    for raw in items:
+        if not isinstance(raw, dict):
+            continue
+        t = api_client.trial_ke_internal(raw)
+        email = t["email"].strip().lower()
+        if not t["id"] or not email or "@" not in email or t["status"] != "new":
+            continue
+        if not izinkan_duplikat and email in sudah_ada:
+            continue
+        sudah_ada.add(email)
+        antrean.append({
+            "id": t["id"], "email": email, "nama": t["nama"], "nama_ssb": t["nama_ssb"],
+            "kota": "", "provinsi": "", "sumber": "trial",
+        })
+    return antrean[:config.MAKS_PER_HARI]
 
-            ssb_id = row["id"]
-            email = row["email"]
-            nama = row["nama"]
-            nama_ssb = row["nama_ssb"]
-            kota = row["kota"]
-            provinsi = row["provinsi"]
-            sumber = row["sumber"]
 
-            if dry_run:
-                try:
-                    msg = buat_email(nama, email, nama_ssb=nama_ssb, kota=kota, provinsi=provinsi, sumber=sumber)
-                    log(f"({i}/{total}) [SIMULASI] -> {email} ({nama_ssb or 'SSB'}) | {msg['Subject']}")
-                    sukses += 1
-                except Exception as e:
-                    log(f"({i}/{total}) [SIMULASI GAGAL] -> {email}: {e}")
-                    gagal += 1
-            else:
-                # 1. Tandai pending sebelum kirim untuk mencegah kirim dobel
-                try:
-                    api_client.update_status(ssb_id, "pending")
-                    sedang_pending_id = ssb_id
-                except Exception as e:
-                    log(f"({i}/{total}) GAGAL PATCH pending -> {email} ({ssb_id}): {e}")
-                    gagal += 1
-                    continue
+def kirim_semua_trial(
+    dry_run=False,
+    izinkan_duplikat=False,
+    batas: int | None = None,
+    jeda_min: int | None = None,
+    jeda_max: int | None = None,
+):
+    """Kirim email ke pendaftar trial berstatus 'new' (/api/v1/trials/) lalu PATCH statusnya."""
+    if not dry_run:
+        ulangi_pending_patch()
+        sisa, sudah_hari_ini = sisa_kuota_hari_ini("api")
+        if sisa <= 0:
+            log(f"Batas harian tercapai ({sudah_hari_ini}/{config.MAKS_PER_HARI} terkirim hari ini). Pengiriman dihentikan.")
+            return
+    else:
+        sisa, sudah_hari_ini = config.MAKS_PER_HARI, 0
+    if batas is not None:
+        sisa = min(sisa, max(0, int(batas)))
 
-                # Cek stop tepat sebelum kirim SMTP
-                if diminta_stop():
-                    _kembalikan_pending()
-                    log("Dihentikan dari dashboard. Progres sudah tersimpan.")
-                    break
-
-                # 2. Kirim email via SMTP
-                try:
-                    msg = buat_email(nama, email, nama_ssb=nama_ssb, kota=kota, provinsi=provinsi, sumber=sumber)
-                    try:
-                        server.sendmail(config.SMTP_USER, [email], msg.as_string())
-                    except smtplib.SMTPServerDisconnected:
-                        log("Koneksi terputus, menyambung ulang...")
-                        server = koneksi_smtp()
-                        server.sendmail(config.SMTP_USER, [email], msg.as_string())
-                    sedang_pending_id = None  # Email sudah terkirim, jangan revert ke new
-                    log(f"({i}/{total}) TERKIRIM -> {email} ({nama_ssb or 'SSB'})")
-                    sukses += 1
-
-                    # 3a. Update status -> contacted
-                    try:
-                        api_client.update_status(ssb_id, "contacted")
-                    except Exception as pe:
-                        log(f"   PERINGATAN: Email terkirim, tapi gagal PATCH contacted ({ssb_id}): {pe}")
-                        _catat_pending_patch(ssb_id, "contacted", str(pe))
-                except KeyboardInterrupt:
-                    raise
-                except Exception as e:
-                    if _is_quota_or_rate_limit(e):
-                        _kembalikan_pending()
-                        log(f"({i}/{total}) KUOTA SMTP HABIS / RATE LIMIT: {e}. "
-                            "Status dikembalikan ke 'new' dan pengiriman dihentikan.")
-                        break
-                    sedang_pending_id = None
-                    log(f"({i}/{total}) GAGAL -> {email}: {e}")
-                    gagal += 1
-                    # 3b. Update status -> fail
-                    try:
-                        api_client.update_status(ssb_id, "fail")
-                    except Exception as pe:
-                        log(f"   PERINGATAN: Gagal PATCH fail ({ssb_id}): {pe}")
-                        _catat_pending_patch(ssb_id, "fail", str(pe))
-
-            if i < total:
-                detik = _jeda_acak(jeda_min, jeda_max)
-                log(f"   jeda {detik} detik...")
-                if not dry_run:
-                    jeda(detik)
-    except KeyboardInterrupt:
-        _kembalikan_pending()
-        log("Dihentikan oleh pengguna. Progres sudah tersimpan.")
-    finally:
-        _kembalikan_pending()
-        if server:
-            server.quit()
-        excel.hapus_cache_api()
-
-    log(f"Selesai. Terkirim: {sukses} | Gagal: {gagal}")
+    items = api_client.list_trials(status="new", ordering="waktu_input_data")
+    antrean = susun_antrean_trial(items, izinkan_duplikat)[:sisa]
+    kuota_info = f" | kuota hari ini: {sudah_hari_ini}/{config.MAKS_PER_HARI}" if not dry_run else ""
+    log(f"{len(antrean)} email dalam antrean TRIAL (status=new{kuota_info}) {'(DRY RUN)' if dry_run else ''}".strip())
+    if not antrean:
+        log("Tidak ada pendaftar trial baru dalam antrean.")
+        return
+    _kirim_antrean(antrean, dry_run, jeda_min, jeda_max, jenis="trial")
 
 
 def kirim_semua(
@@ -590,6 +670,8 @@ def main(argv=None):
     ap.add_argument("--file", type=Path, default=config.DATA_FILE, help="File data penerima (JSON atau Excel)")
     ap.add_argument("--preview", action="store_true", help="Perbarui preview/preview_email.html lalu keluar")
     ap.add_argument("--template", default="", help="ID template tersimpan (kosong = konten Utama)")
+    ap.add_argument("--target", choices=("ssb", "trial"), default="ssb",
+                    help="Penerima mode API: ssb (default) atau trial (pendaftar /api/v1/trials/)")
     args = ap.parse_args(argv)
 
     konten_utama = config.CONTENT_FILE
@@ -605,7 +687,15 @@ def main(argv=None):
         if not args.dry_run and not config.SMTP_PASS:
             raise ConfigError("SMTP_PASS belum diisi di .env.")
         izinkan_duplikat = args.izinkan_duplikat or config.IZINKAN_DUPLIKAT
-        if args.source == "api":
+        if args.source == "api" and args.target == "trial":
+            kirim_semua_trial(
+                dry_run=args.dry_run,
+                izinkan_duplikat=izinkan_duplikat,
+                batas=args.batas,
+                jeda_min=args.jeda_min,
+                jeda_max=args.jeda_max,
+            )
+        elif args.source == "api":
             kirim_semua_api(
                 dry_run=args.dry_run,
                 izinkan_duplikat=izinkan_duplikat,
